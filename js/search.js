@@ -161,69 +161,66 @@ function osmKind(t) {
   }
   return null;
 }
-// One query, sent to the first mirror at once and to the next ones if no answer comes in a few
-// seconds; the first good answer wins. Each try gives up after 9 s, so it never hangs.
-async function overpass(q, signal) {
-  const body = "data=" + encodeURIComponent(q);
-  const ctrls = []; let done = false;
-  const one = async (url) => {
-    const c = new AbortController(); ctrls.push(c);
-    const t = setTimeout(() => c.abort(), 9000);
-    try {
-      const r = await fetch(url, { method: "POST", body, signal: c.signal, headers: { "Content-Type": "application/x-www-form-urlencoded" } });
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      const j = await r.json();
-      if (!j.elements?.length && j.remark) throw new Error(j.remark);    // timed out on the server
-      return j;
-    } finally { clearTimeout(t); }
-  };
-  const tries = OVERPASS.map((url, i) => new Promise((res, rej) => {
-    setTimeout(() => (done || signal?.aborted ? rej(new Error("skipped")) : one(url).then(res, rej)), i * 2500);
-  }));
-  const stop = () => ctrls.forEach((c) => c.abort());
-  signal?.addEventListener("abort", stop);
-  try { return await Promise.any(tries); }
-  catch (e) { if (signal?.aborted) throw new DOMException("aborted", "AbortError"); throw e; }
-  finally { done = true; stop(); signal?.removeEventListener("abort", stop); }
+const host = (u) => u.split("/")[2].replace(/^overpass\.|^maps\./, "");
+const why = (e, url) => `${host(url)}: ${e.name === "AbortError" ? "timeout" : e.message || e.name}`;
+// fetch with a hard time limit, so nothing ever spins forever
+async function getJSON(url, init, ms, signal) {
+  const c = new AbortController(), stop = () => c.abort();
+  const t = setTimeout(stop, ms); signal?.addEventListener("abort", stop);
+  try {
+    const r = await fetch(url, { ...init, signal: c.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new Error(why(e, url));
+  } finally { clearTimeout(t); signal?.removeEventListener("abort", stop); }
 }
-function osmItems(elements, lon, lat, R) {
+// Overpass: the first mirror at once, the next one if no answer in 2.5 s; the first good answer wins
+async function overpass(q, signal) {
+  const body = "data=" + encodeURIComponent(q), errs = [];
+  const inner = new AbortController(); signal?.addEventListener("abort", () => inner.abort());
+  let done = false;
+  const tries = OVERPASS.slice(0, 3).map((url, i) => new Promise((res, rej) => setTimeout(() => {
+    if (done || inner.signal.aborted) return rej(new Error("skipped"));
+    getJSON(url, { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 7000, inner.signal)
+      .then((j) => { if (!j.elements?.length && j.remark) throw new Error(`${host(url)}: ${j.remark.slice(0, 60)}`); res(j); })
+      .catch((e) => { errs.push(e.message); rej(e); });
+  }, i * 2500)));
+  try { return await Promise.any(tries); }
+  catch (e) { if (signal?.aborted) throw new DOMException("aborted", "AbortError"); throw new Error(errs.join(" · ")); }
+  finally { done = true; inner.abort(); }
+}
+// Photon (komoot): fast reverse geocoder over the same OpenStreetMap data, made for browsers
+const PHOTON = "https://photon.komoot.io/reverse";
+async function photon(lon, lat, km, tags, limit, signal) {
+  const qs = new URLSearchParams({ lat: lat.toFixed(5), lon: lon.toFixed(5), radius: String(Math.max(0.3, Math.min(50, km)).toFixed(1)), limit: String(limit), lang: "en" });
+  for (const t of tags) qs.append("osm_tag", t);
+  const j = await getJSON(PHOTON + "?" + qs, {}, 8000, signal);
   const kx = Math.cos((lat * Math.PI) / 180) * 111.32, out = [];
-  for (const el of elements) {
-    const t = el.tags || {};
-    const kind = osmKind(t); if (!kind) continue;
-    const name = t["name:en"] || t.int_name || t.name;
-    const inside = el.type === "area";
-    const x = el.lon ?? el.center?.lon, y = el.lat ?? el.center?.lat;
-    if (!inside && (x == null || y == null)) continue;
-    const d = inside ? 0 : Math.hypot((x - lon) * kx, (y - lat) * 110.57);
-    out.push({ name, kind, lon: inside ? lon : x, lat: inside ? lat : y, km: d, inside, R, source: "osm", notable: !!(t.wikidata || t.wikipedia) });
+  for (const f of j.features || []) {
+    const pr = f.properties || {}, [x, y] = f.geometry?.coordinates || [];
+    if (!pr.name || x == null) continue;
+    const kind = osmKind({ [pr.osm_key]: pr.osm_value }); if (!kind) continue;
+    out.push({ name: pr.name, kind, lon: x, lat: y, km: Math.hypot((x - lon) * kx, (y - lat) * 110.57), R: km, source: "osm" });
   }
   return out;
 }
 export function searchAround(lon, lat, km, signal) {
+  const rp = Math.max(0.5, Math.min(6, km)), rg = Math.max(8, Math.min(30, km * 6));
   const ll = `${lat.toFixed(5)},${lon.toFixed(5)}`;
-  const rp = Math.round(Math.max(300, Math.min(6000, km * 1000)));
-  const rg = Math.round(Math.max(8000, Math.min(30000, km * 6000)));
-  const near = (r) => `(around:${r},${ll})`;
-  const geo = `[out:json][timeout:8];(
-node${near(rg)}[name][natural~"^(peninsula|isthmus|cape)$"];
-way${near(rg)}[name][natural=peninsula];
-node${near(rg)}[name][place~"^(island|islet|archipelago)$"];
-);out center tags 60;
-is_in(${ll})->.in;
-area.in[name][place~"^(island|islet|archipelago)$"];out tags;
-area.in[name][natural=peninsula];out tags;
-area.in[name][boundary=national_park];out tags;`;
-  const poi = `[out:json][timeout:8];(
-node${near(rp)}[name][place~"^(city|town|village|hamlet|suburb|quarter|neighbourhood|locality)$"];
-nwr${near(rp)}[name][natural~"^(beach|peak|volcano|bay|cave_entrance|glacier|hot_spring|lagoon)$"];
-nwr${near(rp)}[name][waterway=waterfall];
-nwr${near(rp)}[name][tourism~"^(attraction|viewpoint|museum|theme_park|zoo)$"];
-nwr${near(rp)}[name][historic~"^(castle|fort|ruins|archaeological_site|monastery)$"];
-nwr${near(rp)}[name][amenity=place_of_worship][wikidata];
-);out center tags qt 120;`;
+  const inside = `[out:json][timeout:5];is_in(${ll})->.a;(area.a[name][place~"^(island|islet|archipelago)$"];area.a[name][natural=peninsula];area.a[name][boundary=national_park];);out tags;`;
   return {
-    geo: overpass(geo, signal).then((j) => osmItems(j.elements || [], lon, lat, rg / 1000)),
-    poi: overpass(poi, signal).then((j) => osmItems(j.elements || [], lon, lat, rp / 500)),
+    poi: photon(lon, lat, rp, ["place", "natural", "tourism", "historic", "waterway:waterfall", "boundary:national_park", "leisure:nature_reserve"], 40, signal),
+    geo: photon(lon, lat, rg, ["natural:peninsula", "natural:cape", "natural:isthmus", "place:island", "place:islet", "place:archipelago"], 12, signal),
+    inside: overpass(inside, signal).then((j) => osmItems(j.elements || [], lon, lat, rg)),
   };
+}
+function osmItems(elements, lon, lat, R) {
+  const out = [];
+  for (const el of elements) {
+    const t = el.tags || {}, kind = osmKind(t); if (!kind) continue;
+    out.push({ name: t["name:en"] || t.int_name || t.name, kind, lon, lat, km: 0, inside: true, R, source: "osm", notable: !!(t.wikidata || t.wikipedia) });
+  }
+  return out;
 }

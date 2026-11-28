@@ -1,12 +1,12 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261128202942";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261128202942";
-import * as store from "./store.js?v=20261128202942";
-import * as sync from "./sync.js?v=20261128202942";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261128202942";
-import { waters, heights, OCEANS } from "./stats.js?v=20261128202942";
-import { createGlobe } from "./globe.js?v=20261128202942";
+import { createMap } from "./map.js?v=20261128211553";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261128211553";
+import * as store from "./store.js?v=20261128211553";
+import * as sync from "./sync.js?v=20261128211553";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261128211553";
+import { waters, heights, OCEANS } from "./stats.js?v=20261128211553";
+import { createGlobe } from "./globe.js?v=20261128211553";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -230,7 +230,7 @@ function closePopover() {
 }
 
 // ---- "What's here?": places around the tapped point, to pick from instead of typing ----
-const pick = { items: [], sel: -1, ctrl: null, loading: false, failed: false, at: null, add: null, retry: null };
+const pick = { items: [], sel: -1, ctrl: null, loading: false, failed: false, why: "", at: null, add: null, retry: null };
 const pickCache = new Map();
 const KIND_BONUS = { capital: .5, city: .4, island: .45, islands: .45, peninsula: .45, isthmus: .3, cape: .2, "nature park": .3, town: .25, peak: .2, volcano: .25,
   waterfall: .2, beach: .15, sight: .15, castle: .2, ruins: .15, temple: .1, lake: .2, village: .1, district: .05 };
@@ -282,27 +282,26 @@ async function startPick(d) {
   }
   pick.add = add;
 }
-// both OpenStreetMap queries; results show up as each one arrives
+// the OpenStreetMap lookups; results show up as each one arrives
 async function loadOSM(d, Ro) {
   if (navigator.onLine === false) { pick.loading = false; return; }
+  pick.ctrl?.abort();
   const key = `${d.lon.toFixed(3)},${d.lat.toFixed(3)},${Ro.toFixed(1)}`;
   const ctrl = new AbortController(); pick.ctrl = ctrl;
-  pick.loading = true; pick.failed = false; renderPick();
-  let ok = 0;
-  const run = async (part, req) => {
-    const ck = key + part;
+  pick.loading = true; pick.failed = false; pick.why = ""; renderPick();
+  const parts = ["poi", "geo", "inside"];
+  const q = parts.every((p) => pickCache.has(key + p)) ? {} : searchAround(d.lon, d.lat, Ro, ctrl.signal);
+  let ok = 0; const errs = [];
+  await Promise.all(parts.map(async (part) => {
     try {
-      const list = pickCache.get(ck) || await req;
-      pickCache.set(ck, list); ok++;
-      if (pick.at === d) pick.add(list);
-    } catch (e) { if (e.name === "AbortError") throw e; }
-  };
-  const cached = pickCache.has(key + "geo") && pickCache.has(key + "poi");
-  const q = cached ? {} : searchAround(d.lon, d.lat, Ro, ctrl.signal);
-  q.geo?.catch(() => {}); q.poi?.catch(() => {});
-  try { await Promise.all([run("geo", q.geo), run("poi", q.poi)]); } catch { return; }
-  if (pick.at !== d) return;
-  pick.loading = false; pick.failed = !ok; pick.retry = () => loadOSM(d, Ro);
+      const list = pickCache.get(key + part) || await q[part];
+      pickCache.set(key + part, list); ok++;
+      if (pick.at === d && !ctrl.signal.aborted) pick.add(list);
+    } catch (e) { if (e.name !== "AbortError") errs.push(e.message); }
+  }));
+  if (pick.at !== d || ctrl.signal.aborted) return;
+  pick.loading = false; pick.failed = ok < 2 && !!errs.length;    // the island check alone failing is fine
+  pick.why = errs.join(" · "); pick.retry = () => loadOSM(d, Ro);
   renderPick();
 }
 function renderPick() {
@@ -312,7 +311,7 @@ function renderPick() {
     return `<button class="res" type="button" role="option" data-k="${i}" aria-selected="${i === pick.sel}"><span class="ic">${ICON[it.kind] || "•"}</span><span><b>${esc(it.name)}</b><small>${esc([kindLabel(it.kind), where].filter(Boolean).join(" · "))}</small></span></button>`;
   }).join("");
   const more = pick.loading ? `<div class="more"><i></i>Looking around…</div>`
-    : pick.failed ? `<div class="more">OpenStreetMap didn't answer. <button class="linkbtn" type="button" data-retry>Retry</button></div>`
+    : pick.failed ? `<div class="more"><span>OpenStreetMap didn't answer. <button class="linkbtn" type="button" data-retry>Retry</button><small class="why">${esc(pick.why)}</small></span></div>`
     : pick.items.length ? "" : `<div class="more">Nothing named nearby — type a name below.</div>`;
   box.innerHTML = rows + more;
   positionPopover();
