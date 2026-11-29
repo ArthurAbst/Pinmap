@@ -9,7 +9,7 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129132045";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129132411";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -170,9 +170,7 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     const toScreen = (lon, lat) => { const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null; };
     contourSpots = contourLabelSpots(sets, toScreen, { W, H, textW });
     const screenT = () => g.setTransform(sd, 0, 0, sd, sd * ox, sd * oy);
-    const worldT = () => g.setTransform(sd * T.k, 0, 0, sd * T.k, sd * (T.x + ox), sd * (T.y + oy));
     g.save();
-    if (contourSpots.length) { screenT(); gapClip(g, contourSpots, -ox - 50, -oy - 50, W + ox + 50, H + oy + 50); worldT(); }
     g.strokeStyle = C.contour; g.lineCap = "round"; g.lineJoin = "round";
     for (const set of sets) {
       let P = contourPaths.get(set);
@@ -697,7 +695,7 @@ export function placePeaks(list, z, toScreen, place, W, H) {
     if (place(it, p[0], p[1])) done.push(p);
   }
 }
-// Contour heights sit ON the bolder lines (the line is broken under the number), and only where
+// Contour heights are written right over the bolder lines (no halo, no gap), and only where
 // the line runs straight for the whole length of the number. A few per screen, upright.
 export const CONTOUR_FONT = "400 10px Barlow, sans-serif";
 export function contourLabelSpots(sets, toScreen, { W, H, textW, max = 12, minDist = 190 }) {
@@ -740,18 +738,6 @@ export function contourLabelSpots(sets, toScreen, { W, H, textW, max = 12, minDi
     }
   }
   return out;
-}
-// clip path that leaves a gap in the contour lines under each label (evenodd with the whole canvas)
-export function gapClip(ctx, spots, x0, y0, x1, y1) {
-  const p = new Path2D();
-  p.rect(x0, y0, x1 - x0, y1 - y0);
-  for (const s of spots) {
-    const c = Math.cos(s.ang), sn = Math.sin(s.ang), hw = s.w / 2 + 3, hh = 6;
-    const pt = (u, v) => [s.x + u * c - v * sn, s.y + u * sn + v * c];
-    const q = [pt(-hw, -hh), pt(hw, -hh), pt(hw, hh), pt(-hw, hh)];
-    p.moveTo(...q[0]); p.lineTo(...q[1]); p.lineTo(...q[2]); p.lineTo(...q[3]); p.closePath();
-  }
-  ctx.clip(p, "evenodd");
 }
 export function drawContourText(ctx, spots, color) {
   ctx.font = CONTOUR_FONT; ctx.letterSpacing = "0px"; ctx.textAlign = "center"; ctx.textBaseline = "middle";

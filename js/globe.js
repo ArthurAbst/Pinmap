@@ -8,7 +8,7 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, gapClip, drawContourText } from "./map.js?v=20261129132045";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText } from "./map.js?v=20261129132411";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -285,7 +285,6 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     if (!sets.length) return;
     contourSpots = interacting ? [] : contourLabelSpots(sets, (lon, lat) => sxy(lon, lat, 0.02), { W, H, textW });
     ctx.save();
-    if (contourSpots.length) gapClip(ctx, contourSpots, -50, -50, W + 50, H + 50);
     ctx.strokeStyle = C.contour; ctx.lineCap = "round"; ctx.lineJoin = "round";
     for (const [kind, alpha, width] of interacting ? [["major", 0.85, 0.95]] : [["minor", 0.45, 0.6], ["major", 0.85, 0.95]]) {
       ctx.beginPath();
