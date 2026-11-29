@@ -9,8 +9,8 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129150159";
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129150159";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129150803";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129150803";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -644,13 +644,10 @@ function segDist(px, py, ax, ay, bx, by) {
   const t = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0;
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
+// Only the pin itself (head and needle) catches taps; its name label doesn't, so a spot right
+// next to a pin with a long name can still be tapped for a new place.
 export function pinDistance(h, x, y) {
-  let d = Math.min(Math.max(0, Math.hypot(h.x - x, h.y - y) - 8.6), segDist(x, y, h.sx, h.sy, h.x, h.y));
-  if (h.label) {
-    const [bx, by, bw, bh] = h.label;
-    d = Math.min(d, Math.hypot(Math.max(bx - x, 0, x - bx - bw), Math.max(by - y, 0, y - by - bh)));
-  }
-  return d;
+  return Math.min(Math.max(0, Math.hypot(h.x - x, h.y - y) - 8.6), segDist(x, y, h.sx, h.sy, h.x, h.y));
 }
 /** Nearest pin (or user label) within `radius` px of (x, y), else null. */
 export function pickPin(hits, placed, x, y, radius) {
