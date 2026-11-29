@@ -1,12 +1,12 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129120917";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129120917";
-import * as store from "./store.js?v=20261129120917";
-import * as sync from "./sync.js?v=20261129120917";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129120917";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129120917";
-import { createGlobe } from "./globe.js?v=20261129120917";
+import { createMap } from "./map.js?v=20261129122411";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129122411";
+import * as store from "./store.js?v=20261129122411";
+import * as sync from "./sync.js?v=20261129122411";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129122411";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129122411";
+import { createGlobe } from "./globe.js?v=20261129122411";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -190,12 +190,14 @@ function onMapClick({ x, y, lon, lat, feature }) {
   if (wizOpen()) return wizChoose({ name: feature ? feature.name || feature.t : "", kind: feature ? feature.kind : "", lon, lat });
   if (!$("#peek").hidden) { hidePeek(); return; }   // first tap outside just closes the preview
   const country = map.countryAt(lon, lat);
+  if (moving) return openPopover({ name: feature ? feature.name || feature.t : "", kind: feature ? feature.kind : "", lon, lat, country, source: feature ? "map" : "click", moveId: moving });
   // missed a pin by a little? offer it in the popover
   const nearId = map.nearestPin?.(x, y, 70);
   openPopover({ name: feature ? feature.name || feature.t : "", kind: feature ? feature.kind : "", lon, lat, country, source: feature ? "map" : "click", nearId });
 }
 function onPinClick(id) {
   if (wizOpen()) return wizChoose({ placeId: id });
+  if (moving) return toast(id === moving ? "That's where it is now — tap the new spot" : "That's another place — tap an empty spot");
   showPeek(id, true);
 }
 
@@ -223,13 +225,20 @@ function openPopover(d) {
     $("#pNear").innerHTML = `<i></i><span>Open <b>${esc(near.name)}</b> instead</span>`;
     $("#pNear").dataset.id = near.id;
   }
-  $("#pAdd").textContent = "Stick a pin";
-  $("#pName").placeholder = "…or type a name";
+  const mv = d.moveId && state.places.get(d.moveId);
+  if (mv) {
+    $("#pNear").hidden = true;
+    $("#pName").value = mv.name;                 // keeps its name unless you pick something from the list
+    state.draft.name = ""; state.draft.keepName = mv.name; state.draft.kind = mv.kind || "";
+  }
+  $("#pAdd").textContent = mv ? "Move here" : "Stick a pin";
+  $("#pName").placeholder = mv ? "Name" : "…or type a name";
+  updateKeep();
   map.setTarget([d.lon, d.lat]);
   $("#pop").hidden = false;
-  startPick(d);
+  startPick(mv ? { ...d, preselect: false } : d);
   positionPopover();
-  if (!d.name && !isPhone()) $("#pName").focus();
+  if (!d.name && !mv && !isPhone()) $("#pName").focus();
 }
 function closePopover() {
   $("#pop").hidden = true; state.draft = null;
@@ -274,7 +283,7 @@ async function startPick(d) {
   const Ro = Math.max(0.4, Math.min(6, kpp * 50));             // OpenStreetMap: tighter, it is dense
   const local = search ? search.around(d.lon, d.lat, R, 20) : [];
   const first = d.name ? [{ name: d.name, kind: d.kind || "", lon: d.lon, lat: d.lat, km: 0, top: true }] : [];
-  pick.at = d; pick.sel = d.name ? 0 : -1; pick.failed = false;
+  pick.at = d; pick.sel = d.name && d.preselect !== false ? 0 : -1; pick.failed = false;
   pick.items = mergePick([...first, ...local], Ro * 2);
   renderPick();
   search?.loadGazetteer("data/gazetteer.json").then(() => {
@@ -344,9 +353,17 @@ $("#pList").addEventListener("click", (e) => {
   state.draft.country = map.countryAt(at.lon, at.lat) || state.draft.country;
   $("#pMeta").textContent = [state.draft.country?.name || state.draft.countryName || "", fmtLL(at.lon, at.lat)].filter(Boolean).join(" · ");
   map.setTarget([at.lon, at.lat]);
-  selPick(); keepPointVisible();
+  selPick(); keepPointVisible(); updateKeep();
 });
 function selPick() { document.querySelectorAll("#pList [data-k]").forEach((x) => x.setAttribute("aria-selected", +x.dataset.k === pick.sel)); }
+// moving a pin: the name you had can be brought back after picking another name from the list
+function updateKeep() {
+  const k = state.draft?.keepName, b = $("#pKeep");
+  b.hidden = !k || $("#pName").value.trim() === k;
+  if (!b.hidden) b.textContent = `↺ Keep the name “${k}”`;
+}
+$("#pKeep").addEventListener("click", () => { $("#pName").value = state.draft?.keepName || ""; updateKeep(); positionPopover(); });
+$("#pName").addEventListener("input", updateKeep);
 $("#pName").addEventListener("input", () => {
   if (pick.sel >= 0 && norm($("#pName").value) !== pick.items[pick.sel]?.nn) { pick.sel = -1; selPick(); }
 });
@@ -365,10 +382,42 @@ $("#pNear").addEventListener("click", () => { const id = $("#pNear").dataset.id;
 $("#pName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#pAdd").click(); });
 $("#pAdd").addEventListener("click", async () => {
   const d = state.draft; if (!d) return;
+  if (d.moveId) return finishMove(d);
   const p = await createPlace({ name: $("#pName").value, lon: d.lon, lat: d.lat, status: d.status, kind: d.kind, country: d.country, countryName: d.countryName, source: d.source });
   closePopover();
   openCard(p.id);
 });
+
+// ---------------- moving a pin to another spot ----------------
+let moving = null;   // id of the place being moved
+function startMove(id) {
+  const p = state.places.get(id); if (!p) return;
+  if (wizOpen()) wizCancel();
+  moving = id;
+  closeCard(); hidePeek(); closePopover(); toggleList(false);
+  $("#mvName").textContent = p.name;
+  $("#moveBar").hidden = false; document.body.classList.add("moving");
+}
+function endMove(reopen) {
+  const id = moving; moving = null;
+  $("#moveBar").hidden = true; document.body.classList.remove("moving");
+  closePopover();
+  if (reopen && id && state.places.has(id)) openCard(id);
+}
+async function finishMove(d) {
+  const p = state.places.get(d.moveId); if (!p) return endMove(false);
+  const country = d.country || map.countryAt(d.lon, d.lat);
+  Object.assign(p, {
+    lon: +d.lon.toFixed(5), lat: +d.lat.toFixed(5), name: $("#pName").value.trim() || p.name,
+    kind: d.kind || "", a3: country?.a3 || "", country: country?.name || d.countryName || "",
+  });
+  await store.putPlace(p);
+  refresh();
+  endMove(true);
+  toast(`Moved “${p.name}”`);
+}
+$("#cMove").addEventListener("click", () => state.current && startMove(state.current));
+$("#mvCancel").addEventListener("click", () => endMove(true));
 
 async function createPlace({ name, lon, lat, status = "visited", kind = "", country, countryName = "", source = "click" }) {
   country = country || map.countryAt(lon, lat);
@@ -640,6 +689,7 @@ function visitsText(vs) {
 async function wizStart(files) {
   files = files.filter(isImage);
   if (!files.length) return;
+  if (moving) endMove(false);
   closeCard(); toggleList(false); closePopover(); hidePeek(); closeResults();
   Object.assign(wiz, { groups: [], gi: 0, choice: null, trip: null, online: null });
   document.body.classList.add("wizard-on");
@@ -1403,7 +1453,7 @@ $("#results").addEventListener("click", async (e) => {
   const i = +b.dataset.n;
   const it = i < state.results.length ? state.results[i] : state.online[i - state.results.length];
   closeResults(); q.blur();
-  if (it.mine) {
+  if (it.mine && !moving) {
     await openCard(it.id);
     map.flyTo(it.lon, it.lat, Math.max(6, map.zoomLevel()), innerWidth > 700 ? 180 : 0);
     return;
@@ -1412,7 +1462,7 @@ $("#results").addEventListener("click", async (e) => {
   map.setTarget([it.lon, it.lat]);
   await map.flyTo(it.lon, it.lat, zoomFor(it.kind, it.sight));
   const country = map.countryAt(it.lon, it.lat);
-  openPopover({ name: it.name, kind: it.kind, lon: it.lon, lat: it.lat, country, countryName: it.country, source: it.source || "atlas" });
+  openPopover({ name: it.name, kind: it.kind, lon: it.lon, lat: it.lat, country, countryName: it.country, source: it.source || "atlas", moveId: moving || undefined });
 });
 
 // ---------------- file pickers ----------------
@@ -1445,6 +1495,7 @@ document.addEventListener("keydown", (e) => {
     if (!$("#auth").hidden) closeAuth();
     else if (!$("#peek").hidden) hidePeek();
     else if (!$("#pop").hidden) closePopover();
+    else if (moving) endMove(true);
     else if (wizOpen()) wizCancel();
     else if (!$("#card").hidden) closeCard();
   }
