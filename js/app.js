@@ -1,12 +1,13 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129123211";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129123211";
-import * as store from "./store.js?v=20261129123211";
-import * as sync from "./sync.js?v=20261129123211";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129123211";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129123211";
-import { createGlobe } from "./globe.js?v=20261129123211";
+import { createMap } from "./map.js?v=20261129124330";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129124330";
+import * as store from "./store.js?v=20261129124330";
+import * as sync from "./sync.js?v=20261129124330";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129124330";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129124330";
+import { createRelief } from "./relief.js?v=20261129124330";
+import { createGlobe } from "./globe.js?v=20261129124330";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -39,7 +40,8 @@ const mode = (() => { try { return localStorage.getItem(MODE_KEY) === "flat" ? "
   await sync.init({ url: SUPABASE_URL, key: SUPABASE_KEY, fake: new URLSearchParams(location.search).has("fake") });
   renderAccount(sync.getStatus());
 
-  map = mode === "globe" ? createGlobe($("#map"), { world50, world110, labels, initialView }) : createMap($("#map"), { world50, labels, initialView });
+  const relief = createRelief(() => map?.reliefUpdated());
+  map = mode === "globe" ? createGlobe($("#map"), { world50, world110, labels, initialView, relief }) : createMap($("#map"), { world50, labels, initialView, relief });
   window.__map = map;   // handy for debugging in the console
   $("#zView").title = $("#zView").ariaLabel = mode === "globe" ? "Switch to flat map" : "Switch to globe";
   $("#zView").innerHTML = mode === "globe" ? ICON_FLAT : ICON_GLOBE;

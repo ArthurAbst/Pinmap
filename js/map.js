@@ -17,7 +17,7 @@ const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 export const COLOR_VARS = ["desk", "water", "land", "visited", "coast", "border", "admin1", "river", "grat",
   "label", "label-soft", "label-water", "label-phys", "label-halo", "landmark", "pin-label", "accent"];
 
-export function createMap(canvas, { world50, labels, initialView }) {
+export function createMap(canvas, { world50, labels, initialView, relief }) {
   const projection = d3.geoNaturalEarth1().fitWidth(W0, { type: "Sphere" }).precision(0.2);
   const pathGen = d3.geoPath(projection);
   const H0 = pathGen.bounds({ type: "Sphere" })[1][1];
@@ -134,6 +134,28 @@ export function createMap(canvas, { world50, labels, initialView }) {
     composite();
     if (!detail && !detailLoading && ez() >= 3.6) emit("needDetail");
   }
+  // shaded relief over the land, in snapshot pixels
+  function drawRelief(g, ox, oy, SW, SH, sd) {
+    const toPx = (wx, wy) => [sd * (T.k * wx + T.x + ox), sd * (T.k * wy + T.y + oy)];
+    const project = (lon, lat) => { const p = projection([lon, lat]); return p ? toPx(p[0], p[1]) : null; };
+    // view extent in lon/lat: invert a grid of points over the snapshot
+    let lo0 = 180, lo1 = -180, la0 = 90, la1 = -90;
+    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
+      const ll = projection.invert([((SW * i) / 6 - ox - T.x) / T.k, ((SH * j) / 6 - oy - T.y) / T.k]);
+      if (!ll || !isFinite(ll[0]) || Math.abs(ll[0]) > 180.5 || Math.abs(ll[1]) > 90.5) continue;
+      lo0 = Math.min(lo0, ll[0]); lo1 = Math.max(lo1, ll[0]); la0 = Math.min(la0, ll[1]); la1 = Math.max(la1, ll[1]);
+    }
+    if (lo0 > lo1) return;
+    const pad = Math.max(0.5, (lo1 - lo0) / 12);
+    const c = projection.invert([(W / 2 - T.x) / T.k, (H / 2 - T.y) / T.k]) || [0, 0];
+    const lat = Math.max(-80, Math.min(80, c[1]));
+    const a = projection([c[0], lat]), b = projection([c[0], lat + 0.05]);
+    const kmPerPx = a && b ? 5.53 / (Math.hypot(a[0] - b[0], a[1] - b[1]) * T.k || 1e-9) : 50;
+    relief.draw(g, {
+      w: snap.width, h: snap.height, project, kmPerPx, lat,
+      bbox: [Math.max(-180, lo0 - pad), Math.max(-85, la0 - pad), Math.min(180, lo1 + pad), Math.min(85, la1 + pad)],
+    });
+  }
   function snapTooFar() {
     const s = T.k / S.k;
     if (s > 1.7 || s < 0.6) return true;
@@ -166,6 +188,7 @@ export function createMap(canvas, { world50, labels, initialView }) {
     g.fillStyle = C.land; fill(L.land);
     g.fillStyle = C.visited;
     for (const a3 of visited) { const cs = L.byA3.get(a3); if (cs) fill(cs); }
+    if (relief) drawRelief(g, ox, oy, SW, SH, sd);
 
     if (z >= 3.4) {
       g.strokeStyle = C.admin1; g.lineWidth = 0.7 * px; g.setLineDash([3 * px, 2 * px]);
@@ -441,6 +464,7 @@ export function createMap(canvas, { world50, labels, initialView }) {
       invalidate();
     },
     setVisited(set) { visited = set; invalidate(); },
+    reliefUpdated() { invalidate(); },
     setTowns(rows, cities) {
       const cell = Math.abs(projection([1, 0])[0] - projection([0, 0])[0]);
       towns = new PointIndex(cell);

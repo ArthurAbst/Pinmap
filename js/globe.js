@@ -8,13 +8,13 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns } from "./map.js?v=20261129123211";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns } from "./map.js?v=20261129124330";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
 const SPHERE = { type: "Sphere" };
 
-export function createGlobe(canvas, { world50, world110, labels, initialView }) {
+export function createGlobe(canvas, { world50, world110, labels, initialView, relief }) {
   const countries = topojson.feature(world50, world50.objects.countries).features;
   const countryAt = makeCountryAt(countries);
   const areaByA3 = new Map();
@@ -206,6 +206,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView }) 
       for (const a3 of visited) for (const c of (F.byA3.get(a3) || L.byA3.get(a3) || [])) if (vis(c)) path(c.geom);
       ctx.fill();
     }
+    if (relief) drawRelief();
     ctx.lineJoin = "round"; ctx.lineCap = "round";
     if (!interacting && z >= 3.4 && lod.mid.admin1.length) {
       ctx.strokeStyle = C.admin1; ctx.lineWidth = 0.7; ctx.setLineDash([3, 2]); strokeChunks(lod.mid.admin1); ctx.setLineDash([]);
@@ -265,6 +266,19 @@ export function createGlobe(canvas, { world50, world110, labels, initialView }) 
     ctx.font = font; ctx.letterSpacing = ls + "px"; ctx.textAlign = align; ctx.textBaseline = "middle";
     ctx.lineJoin = "round"; ctx.strokeStyle = C["label-halo"]; ctx.lineWidth = 3.5; ctx.strokeText(t, x, y);
     ctx.fillStyle = color; ctx.fillText(t, x, y);
+  }
+  // shaded relief over the land (device pixels)
+  function drawRelief() {
+    front();
+    const clon = -rot[0], clat = -rot[1];
+    const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) / RAD + 1;
+    const lat0 = Math.max(-85, clat - a), lat1 = Math.min(85, clat + a);
+    const wl = Math.min(180, a / Math.cos(Math.min(89, Math.max(Math.abs(lat0), Math.abs(lat1))) * RAD));
+    relief.draw(ctx, {
+      w: Math.round(W * dpr), h: Math.round(H * dpr), fast: interacting,
+      project: (lon, lat) => { const p = sxy(lon, lat, 0.0); return p ? [p[0] * dpr, p[1] * dpr] : null; },
+      bbox: [clon - wl, lat0, clon + wl, lat1], kmPerPx: 6371 / R, lat: Math.max(-80, Math.min(80, clat)),
+    });
   }
   function drawLabels(grid, z) {
     placed = [];
@@ -469,6 +483,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView }) 
       schedule();
     },
     setVisited(set) { visited = set; schedule(); },
+    reliefUpdated() { schedule(); },
     setTowns(rows, cities) {
       towns = new PointIndex(1);
       for (const it of buildTowns(rows, cities, (ll) => ll)) towns.add(it.lon, it.lat, it);
