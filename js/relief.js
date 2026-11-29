@@ -179,10 +179,13 @@ export function createRelief(onUpdate) {
     let s = t.sets.get(key);
     if (s) return s;
     const e = t.e, minor = [], major = [], majorL = [];
-    const i0 = POS.findIndex((p) => p >= sx0 - 1e-6), j0 = POS.findIndex((p) => p >= sy0 - 1e-6);
-    let i1 = 257, j1 = 257;
-    while (POS[i1] > sx1 + 1e-6) i1--;
-    while (POS[j1] > sy1 + 1e-6) j1--;
+    // cells covering the piece, a sample over its edges rather than short of them (no gaps when an
+    // ancestor's piece stands in next to loaded tiles)
+    let i0 = 0, j0 = 0, i1 = 257, j1 = 257;
+    while (i0 < 257 && POS[i0 + 1] <= sx0 + 1e-6) i0++;
+    while (j0 < 257 && POS[j0 + 1] <= sy0 + 1e-6) j0++;
+    while (i1 > 0 && POS[i1 - 1] >= sx1 - 1e-6) i1--;
+    while (j1 > 0 && POS[j1 - 1] >= sy1 - 1e-6) j1--;
     const zz = t.z, X = t.x, Y = t.y;
     const emit = (out, ax, ay, bx, by) => {
       out.push(lonOf(X + ax / 256, zz), latOf(Y + ay / 256, zz), lonOf(X + bx / 256, zz), latOf(Y + by / 256, zz));
@@ -213,9 +216,51 @@ export function createRelief(onUpdate) {
         if (isMajor) for (let q = n0; q < major.length; q += 4) majorL.push(L);
       }
     }
-    s = { minor: new Float32Array(minor), major: new Float32Array(major), majorL: new Float32Array(majorL), step, chains: chain(major, majorL) };
+    s = { minor: new Float32Array(minor), major: new Float32Array(major), majorL: new Float32Array(majorL), step, chains: chain(major, majorL), src: [t, i0, j0, i1, j1] };
     t.sets.set(key, s);
     return s;
+  }
+
+  // Elevation bands for a contour set: for each level L, the area at or above L as polygons
+  // (lon/lat; each polygon = [n, lon1, lat1, … lonN, latN]). Whole cells are merged into row runs.
+  function bands(set) {
+    if (set.bands) return set.bands;
+    const [t, i0, j0, i1, j1] = set.src, e = t.e, step = set.step, zz = t.z;
+    const lonC = new Float64Array(258), latR = new Float64Array(258);
+    for (let i = 0; i < 258; i++) { lonC[i] = lonOf(t.x + POS[i] / 256, zz); latR[i] = latOf(t.y + POS[i] / 256, zz); }
+    let top = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) top = Math.max(top, e[j * 258 + i]);
+    const out = [];
+    for (let L = step; L <= top; L += step) {
+      const poly = [];
+      for (let j = j0; j < j1; j++) {
+        const la0 = latR[j], la1 = latR[j + 1];
+        let run = -1;
+        const flush = (iEnd) => { if (run >= 0) { poly.push(4, lonC[run], la0, lonC[iEnd], la0, lonC[iEnd], la1, lonC[run], la1); run = -1; } };
+        for (let i = i0; i < i1; i++) {
+          const a = e[j * 258 + i], b = e[j * 258 + i + 1], c = e[(j + 1) * 258 + i + 1], d = e[(j + 1) * 258 + i];
+          if (a >= L && b >= L && c >= L && d >= L) { if (run < 0) run = i; continue; }
+          flush(i);
+          if (a < L && b < L && c < L && d < L) continue;
+          // walk the cell's edge: corners at/above L, and the points where the edge crosses L
+          const lo0 = lonC[i], lo1 = lonC[i + 1], pts = [];
+          const cross = (p, q, x0, y0, x1, y1) => { const f = (L - p) / (q - p); pts.push(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); };
+          if (a >= L) pts.push(lo0, la0);
+          if ((a >= L) !== (b >= L)) cross(a, b, lo0, la0, lo1, la0);
+          if (b >= L) pts.push(lo1, la0);
+          if ((b >= L) !== (c >= L)) cross(b, c, lo1, la0, lo1, la1);
+          if (c >= L) pts.push(lo1, la1);
+          if ((c >= L) !== (d >= L)) cross(c, d, lo1, la1, lo0, la1);
+          if (d >= L) pts.push(lo0, la1);
+          if ((d >= L) !== (a >= L)) cross(d, a, lo0, la1, lo0, la0);
+          poly.push(pts.length / 2, ...pts);
+        }
+        flush(i1);
+      }
+      if (poly.length) out.push({ L, poly: new Float32Array(poly) });
+    }
+    set.box = [lonC[i0], latR[j0], lonC[i1], latR[j1]];            // west, north, east, south
+    return (set.bands = out);
   }
 
   // Join the bolder lines' segments into polylines (cells share exact edge points), for label placement.
@@ -293,5 +338,5 @@ export function createRelief(onUpdate) {
     return out;
   }
 
-  return { sets, peaks };
+  return { sets, peaks, bands };
 }

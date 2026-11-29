@@ -8,7 +8,7 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText } from "./map.js?v=20261129132411";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, tintOf, withTintLayer, addPolys } from "./map.js?v=20261129133438";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -271,6 +271,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
   let reliefView = null;
   const atlasPeaks = items.filter((it) => it.st === "peak").map((it) => ({ name: it.name || it.t, lon: it.lon, lat: it.lat }));
   let contourSpots = [];
+  const bandPaths = new WeakMap();
   function drawContours(z) {
     reliefView = null; contourSpots = [];
     if (!relief || z < RELIEF_MIN_ZOOM) return;
@@ -283,6 +284,40 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     const sets = relief.sets(view);
     reliefView = { ...view, sets, viewKm: Math.hypot(W, H) * view.kmPerPx };
     if (!sets.length) return;
+    // elevation tint under the lines: band paths are built once in lon/lat and laid onto the globe
+    // with an affine fit per piece (small pieces, where the globe is flat enough); lowest band first
+    withTintLayer(ctx, Math.round(W * dpr), Math.round(H * dpr), (tc) => {
+      const pieces = [];
+      for (const set of sets) {
+        const bs = relief.bands(set);
+        if (!bs.length) continue;
+        let P = bandPaths.get(set);
+        if (!P) bandPaths.set(set, (P = bs.map(({ L, poly }) => { const p = new Path2D(); addPolys(p, poly, (lo, la) => [lo, la]); return { L, p }; })));
+        // pieces about ≤120 px on screen: meridians converge, so a bigger piece isn't affine enough
+        const [w, nlat, e, slat] = set.box;
+        const c0 = sxy(w, nlat, 0), c1 = sxy(e, slat, 0);
+        const span = c0 && c1 ? Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) : (e - w) * R * RAD;
+        const k = Math.max(1, Math.min(12, Math.ceil(span / 120)));
+        for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) {
+          const lo0 = w + ((e - w) * i) / k, lo1 = w + ((e - w) * (i + 1)) / k;
+          const la0 = nlat + ((slat - nlat) * j) / k, la1 = nlat + ((slat - nlat) * (j + 1)) / k;
+          const s00 = sxy(lo0, la0, 0), s10 = sxy(lo1, la0, 0), s01 = sxy(lo0, la1, 0);
+          if (!s00 || !s10 || !s01 || !sxy(lo1, la1, 0)) continue;
+          const a = (s10[0] - s00[0]) / (lo1 - lo0), b = (s10[1] - s00[1]) / (lo1 - lo0);
+          const c = (s01[0] - s00[0]) / (la1 - la0), d = (s01[1] - s00[1]) / (la1 - la0);
+          const m = [dpr * a, dpr * b, dpr * c, dpr * d, dpr * (s00[0] - a * lo0 - c * la0), dpr * (s00[1] - b * lo0 - d * la0)];
+          const ex = (lo1 - lo0) * 0.01, ey = (la1 - la0) * 0.01;          // 1% overlap hides hairlines
+          for (const band of P) pieces.push({ L: band.L, p: band.p, m, clip: k > 1 ? [lo0 - ex, la0 - ey, lo1 - lo0 + 2 * ex, la1 - la0 + 2 * ey] : null });
+        }
+      }
+      pieces.sort((a, b) => a.L - b.L);
+      for (const pc of pieces) {
+        tc.save(); tc.setTransform(...pc.m);
+        if (pc.clip) { tc.beginPath(); tc.rect(...pc.clip); tc.clip(); }
+        tc.fillStyle = tintOf(pc.L); tc.fill(pc.p); tc.restore();
+      }
+      return pieces.length > 0;
+    });
     contourSpots = interacting ? [] : contourLabelSpots(sets, (lon, lat) => sxy(lon, lat, 0.02), { W, H, textW });
     ctx.save();
     ctx.strokeStyle = C.contour; ctx.lineCap = "round"; ctx.lineJoin = "round";
