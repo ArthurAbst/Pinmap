@@ -9,8 +9,8 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129152340";
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129152340";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129153151";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129153151";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -99,7 +99,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     W = r.width; H = r.height; dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     fitK = Math.min(W / W0, (H - 60) / H0) * 0.96;
-    zoom.scaleExtent([fitK * 0.8, fitK * 900]).extent([[0, 0], [W, H]]);
+    zoom.scaleExtent([fitK * 0.8, fitK * 5100]).extent([[0, 0], [W, H]]);   // up to ≈20 m per screen pixel
     if (!ready) { ready = true; sel.call(zoom.transform, startTransform()); }
     invalidate();
   }
@@ -544,6 +544,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     // so if the exact point misses, probe rings of points 4–50 km around it.
     countryAt: makeCountryAt(countries),
     nearestPin(x, y, max = 70) { const h = pickPin(pinHits, placed, x, y, max); return h && h.list.length === 1 ? h.list[0].id : null; },
+    maxZoom() { return ez(fitK * 5100); },
     getView() {
       const [wx, wy] = T.invert([W / 2, H / 2]);
       const ll = projection.invert([wx, wy]);

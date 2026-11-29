@@ -8,8 +8,8 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129152340";
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261129152340";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129153151";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261129153151";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -46,7 +46,8 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
   const fitR = () => Math.max(120, Math.min(W / 2 - (W < 600 ? 16 : 40), (H - 140) / 2));
   const rOfZ = (z) => (256 * 2 ** z) / (2 * Math.PI);
   const ez = (r = R) => Math.log2((2 * Math.PI * r) / 256);
-  const clampR = (r) => Math.max(fitR() * 0.6, Math.min(rOfZ(10.5), r));
+  const MAX_Z = 13;                                   // ≈20 m per screen pixel
+  const clampR = (r) => Math.max(fitR() * 0.6, Math.min(rOfZ(MAX_Z), r));
   const centre = () => [-rot[0], -rot[1]];
 
   // ---------- colours ----------
@@ -562,6 +563,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     screenOf(lon, lat) { front(); return sxy(lon, lat, -1) || [-9999, -9999]; },
     countryAt,
     nearestPin(x, y, max = 70) { const h = pickPin(pinHits, placed, x, y, max); return h && h.list.length === 1 ? h.list[0].id : null; },
+    maxZoom() { return MAX_Z; },
     getView() { return { lon: +(-rot[0]).toFixed(3), lat: +(-rot[1]).toFixed(3), z: +ez().toFixed(2) }; },
     // offsetY > 0 shows the target above the centre (clear of a bottom sheet)
     flyTo(lon, lat, z, offsetX = 0, offsetY = 0) {

@@ -1,14 +1,14 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129152340";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129152340";
-import * as store from "./store.js?v=20261129152340";
-import * as sync from "./sync.js?v=20261129152340";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129152340";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129152340";
-import { createRelief } from "./relief.js?v=20261129152340";
-import { createLakes, searchLakes } from "./lakes.js?v=20261129152340";
-import { createGlobe } from "./globe.js?v=20261129152340";
+import { createMap } from "./map.js?v=20261129153151";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129153151";
+import * as store from "./store.js?v=20261129153151";
+import * as sync from "./sync.js?v=20261129153151";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129153151";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129153151";
+import { createRelief } from "./relief.js?v=20261129153151";
+import { createLakes, searchLakes } from "./lakes.js?v=20261129153151";
+import { createGlobe } from "./globe.js?v=20261129153151";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -201,9 +201,10 @@ async function openCluster({ x, y, list }) {
   const me = (clusterAt = { places, urls: [], photos: new Map(),
     lon: places.reduce((a, p) => a + p.lon, 0) / places.length, lat: places.reduce((a, p) => a + p.lat, 0) / places.length });
   $("#clTitle").textContent = `${places.length} places here`;
+  $("#clZoom").hidden = map.zoomLevel() > (map.maxZoom?.() ?? 99) - 0.3;   // nothing left to zoom into
   const inWiz = wizOpen();
   $("#clRows").innerHTML = places.map((p) => `<section class="mp-card" data-id="${p.id}">
-      <div class="mp-strip" hidden></div>
+      <div class="mp-photos"><div class="mp-strip" hidden></div><span class="mp-count" hidden></span></div>
       <div class="pk-body">
         <div class="pk-head"><b>${esc(p.name)}</b></div>
         <p class="meta">${esc([p.visits?.map(fmtVisit).slice(0, 2).join(", "), p.country].filter(Boolean).join(" · "))}</p>
@@ -226,6 +227,11 @@ async function openCluster({ x, y, list }) {
     const strip = card.querySelector(".mp-strip");
     strip.innerHTML = photos.map((_, i) => `<button type="button" data-ph="${i}" aria-label="Open photo ${i + 1}"><img alt=""></button>`).join("");
     strip.hidden = false;
+    // "2 / 5" over the photo, following the swipe
+    const badge = card.querySelector(".mp-count");
+    badge.hidden = photos.length < 2;
+    const upd = () => { badge.textContent = `${Math.round(strip.scrollLeft / (strip.clientWidth || 1)) + 1} / ${photos.length}`; };
+    strip.addEventListener("scroll", upd, { passive: true }); upd();
     photos.forEach(async (ph, i) => {
       const u = await photoURL(ph, ph.thumb ? "thumb" : "blob");
       if (!u) return;
