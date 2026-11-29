@@ -9,8 +9,8 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129143136";
-import { LAKES_MID_Z, smoothRing } from "./lakes.js?v=20261129143136";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129144944";
+import { LAKES_MID_Z, smoothRing } from "./lakes.js?v=20261129144944";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -697,6 +697,7 @@ export const STYLE = {
   peak:    { font: () => "400 11px Barlow, sans-serif", size: 11, color: "label-phys", sym: "peak" },
   landmark:{ font: () => "500 12px Barlow, sans-serif", size: 12, color: "landmark", sym: "mark" },
   island:  { font: ser(11), size: 11, color: "label-soft", sym: "tick" },
+  isle:    { font: ser(11), size: 11, color: "label-soft", area: true },   // islands: name centred, no dot
   user:    { font: () => "600 12px Barlow, sans-serif", size: 12, color: "label", sym: "user" },
   town:    { font: () => "400 11px Barlow, sans-serif", size: 11, color: "label", sym: "small" },
 };
@@ -845,7 +846,8 @@ export function buildLabelItems(L, projection, areaByA3) {
     if (kind === "peak") add(elev ? `${n} ${elev.toLocaleString("en-US")}` : n, "peak", lon, lat, mz, 99, { kind, name: n });
   }
   for (const [n, kind, lon, lat, mz] of L.physical) {
-    if (["island", "islands", "cape", "waterfall", "pole"].includes(kind)) add(n, "island", lon, lat, mz + 0.5, 99, { kind });
+    if (["island", "islands", "cape", "waterfall", "pole"].includes(kind))
+      add(n, kind === "island" || kind === "islands" ? "isle" : "island", lon, lat, mz + 0.5, 99, { kind });
   }
   return out;
 }
