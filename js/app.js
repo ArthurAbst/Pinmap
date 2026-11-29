@@ -1,14 +1,14 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129153151";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129153151";
-import * as store from "./store.js?v=20261129153151";
-import * as sync from "./sync.js?v=20261129153151";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129153151";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129153151";
-import { createRelief } from "./relief.js?v=20261129153151";
-import { createLakes, searchLakes } from "./lakes.js?v=20261129153151";
-import { createGlobe } from "./globe.js?v=20261129153151";
+import { createMap } from "./map.js?v=20261129153542";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129153542";
+import * as store from "./store.js?v=20261129153542";
+import * as sync from "./sync.js?v=20261129153542";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129153542";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129153542";
+import { createRelief } from "./relief.js?v=20261129153542";
+import { createLakes, searchLakes } from "./lakes.js?v=20261129153542";
+import { createGlobe } from "./globe.js?v=20261129153542";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -198,8 +198,24 @@ async function openCluster({ x, y, list }) {
   closeCluster();
   const places = list.map((p) => state.places.get(p.id)).filter(Boolean);
   if (!places.length) return;
-  const me = (clusterAt = { places, urls: [], photos: new Map(),
+  const me = (clusterAt = { places, urls: [], photos: new Map(), seen: null,
     lon: places.reduce((a, p) => a + p.lon, 0) / places.length, lat: places.reduce((a, p) => a + p.lat, 0) / places.length });
+  me.seen = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      const b = en.target, card = b.closest("[data-id]");
+      me.seen.unobserve(b);
+      const ph = me.photos.get(card?.dataset.id)?.[+b.dataset.ph];
+      if (!ph) continue;
+      photoURL(ph, "blob").then((u) => {
+        if (!u) return;
+        if (clusterAt !== me) return URL.revokeObjectURL(u);
+        me.urls.push(u);
+        const img = b.querySelector("img");
+        const full = new Image(); full.onload = () => { img.src = u; img.dataset.full = "1"; }; full.src = u;
+      });
+    }
+  }, { root: $("#clist"), threshold: 0.4 });
   $("#clTitle").textContent = `${places.length} places here`;
   $("#clZoom").hidden = map.zoomLevel() > (map.maxZoom?.() ?? 99) - 0.3;   // nothing left to zoom into
   const inWiz = wizOpen();
@@ -232,13 +248,16 @@ async function openCluster({ x, y, list }) {
     badge.hidden = photos.length < 2;
     const upd = () => { badge.textContent = `${Math.round(strip.scrollLeft / (strip.clientWidth || 1)) + 1} / ${photos.length}`; };
     strip.addEventListener("scroll", upd, { passive: true }); upd();
+    // the small thumbnail first (instant), then the full photo once that slide is actually on screen —
+    // a thumbnail stretched to the width of a phone looks pixelated
     photos.forEach(async (ph, i) => {
       const u = await photoURL(ph, ph.thumb ? "thumb" : "blob");
       if (!u) return;
       if (clusterAt !== me) return URL.revokeObjectURL(u);
       me.urls.push(u);
-      const img = strip.querySelector(`[data-ph="${i}"] img`); if (img) img.src = u;
+      const img = strip.querySelector(`[data-ph="${i}"] img`); if (img && !img.dataset.full) img.src = u;
     });
+    for (const b of strip.querySelectorAll("[data-ph]")) me.seen.observe(b);
     placeCluster();
   }
 }
@@ -252,6 +271,7 @@ function placeCluster() {
 }
 function closeCluster() {
   $("#clist").hidden = true;
+  clusterAt?.seen?.disconnect();
   clusterAt?.urls.forEach((u) => URL.revokeObjectURL(u));
   clusterAt = null; $("#clRows").innerHTML = "";
 }
