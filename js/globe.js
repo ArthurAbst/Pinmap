@@ -8,7 +8,7 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM } from "./map.js?v=20261129125517";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, drawContourLabels } from "./map.js?v=20261129130402";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -268,14 +268,19 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     ctx.fillStyle = color; ctx.fillText(t, x, y);
   }
   // relief: contour lines from elevation tiles (only the bolder ones while spinning)
+  let reliefView = null;
+  const atlasPeaks = items.filter((it) => it.st === "peak").map((it) => ({ name: it.name || it.t, lon: it.lon, lat: it.lat }));
   function drawContours(z) {
+    reliefView = null;
     if (!relief || z < RELIEF_MIN_ZOOM) return;
     front();
     const clon = -rot[0], clat = -rot[1];
     const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) / RAD + 0.3;
     const lat0 = Math.max(-85, clat - a), lat1 = Math.min(85, clat + a);
     const wl = Math.min(180, a / Math.cos(Math.min(89, Math.max(Math.abs(lat0), Math.abs(lat1))) * RAD));
-    const sets = relief.sets({ bbox: [clon - wl, lat0, clon + wl, lat1], kmPerPx: 6371 / R, lat: Math.max(-80, Math.min(80, clat)) });
+    const view = { bbox: [clon - wl, lat0, clon + wl, lat1], kmPerPx: 6371 / R, lat: Math.max(-80, Math.min(80, clat)) };
+    const sets = relief.sets(view);
+    reliefView = { ...view, sets, viewKm: Math.hypot(W, H) * view.kmPerPx };
     if (!sets.length) return;
     ctx.save();
     ctx.strokeStyle = C.contour; ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -309,6 +314,13 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
       if (sx < -100 || sy < -20 || sx > W + 100 || sy > H + 20) continue;
       if (placeLabel(grid, z, it, sx, sy, inDisc) && ++n >= budget) return;
     }
+    if (reliefView && !interacting) {
+      for (const it of reliefPeakItems(relief.peaks(reliefView), atlasPeaks)) {
+        const p = sxy(it.lon, it.lat, 0.06);
+        if (!p || p[0] < -40 || p[1] < -20 || p[0] > W + 40 || p[1] > H + 20) continue;
+        if (placeLabel(grid, z, it, p[0], p[1], inDisc) && ++n >= budget) return;
+      }
+    }
     // towns last, biggest first, so they never push out cities or sights
     if (towns && z >= 6.2) {
       const clon = -rot[0], clat = -rot[1];
@@ -322,6 +334,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
         if (placeLabel(grid, z, it, p[0], p[1], inDisc) && ++n >= budget) return;
       }
     }
+    if (reliefView && !interacting) drawContourLabels(reliefView.sets, (lon, lat) => sxy(lon, lat, 0.02), { W, H, grid, textW, text, color: C["label-phys"], ctx });
   }
   function placeLabel(grid, z, it, sx, sy, inDisc) {
     const s = STYLE[it.st];

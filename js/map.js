@@ -9,7 +9,7 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129125517";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129130402";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -146,7 +146,10 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     }
     return p;
   }
+  let reliefView = null;
+  const atlasPeaks = items.filter((it) => it.st === "peak").map((it) => ({ name: it.name || it.t, lon: it.lon, lat: it.lat }));
   function drawContours(g, z, px, ox, oy, SW, SH) {
+    reliefView = null;
     if (!relief || z < RELIEF_MIN_ZOOM) return;
     let lo0 = 180, lo1 = -180, la0 = 90, la1 = -90;
     for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
@@ -160,8 +163,9 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     const lat = Math.max(-80, Math.min(80, c[1]));
     const a = projection([c[0], lat]), b = projection([c[0], lat + 0.05]);
     const kmPerPx = a && b ? 5.53 / (Math.hypot(a[0] - b[0], a[1] - b[1]) * T.k || 1e-9) : 50;
-    const sets = relief.sets({ kmPerPx, lat,
-      bbox: [Math.max(-180, lo0 - pad), Math.max(-85, la0 - pad), Math.min(180, lo1 + pad), Math.min(85, la1 + pad)] });
+    const bbox = [Math.max(-180, lo0 - pad), Math.max(-85, la0 - pad), Math.min(180, lo1 + pad), Math.min(85, la1 + pad)];
+    const sets = relief.sets({ kmPerPx, lat, bbox });
+    reliefView = { sets, bbox, kmPerPx, lat, viewKm: Math.hypot(W, H) * kmPerPx };
     g.save();
     g.strokeStyle = C.contour; g.lineCap = "round"; g.lineJoin = "round";
     for (const set of sets) {
@@ -270,6 +274,14 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
       if (sx < -ox - 100 || sy < -oy - 20 || sx > W + ox + 100 || sy > H + oy + 20) continue;
       placeLabel(grid, z, it, sx, sy);
     }
+    if (reliefView) {
+      for (const it of reliefPeakItems(relief.peaks(reliefView), atlasPeaks)) {
+        const p = projection([it.lon, it.lat]); if (!p) continue;
+        const sx = T.k * p[0] + T.x, sy = T.k * p[1] + T.y;
+        if (sx < -ox || sy < -oy || sx > W + ox || sy > H + oy) continue;
+        placeLabel(grid, z, it, sx, sy);
+      }
+    }
     // towns last, biggest first, so they never push out cities or sights
     if (towns && z >= 6.2) {
       const x0 = (-ox - 100 - T.x) / T.k, x1 = (W + ox + 100 - T.x) / T.k;
@@ -280,6 +292,9 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
         placeLabel(grid, z, it, T.k * it.wx + T.x, T.k * it.wy + T.y);
       }
     }
+    if (reliefView) drawContourLabels(reliefView.sets, (lon, lat) => {
+      const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
+    }, { W, H, grid, textW, text, color: C["label-phys"], ctx: G });
   }
   function placeLabel(grid, z, it, sx, sy) {
     const s = STYLE[it.st];
@@ -654,6 +669,43 @@ export const STYLE = {
   user:    { font: () => "600 12px Barlow, sans-serif", size: 12, color: "label", sym: "user" },
   town:    { font: () => "400 11px Barlow, sans-serif", size: 11, color: "label", sym: "small" },
 };
+
+// ---- relief labels shared by both maps ----
+// peak items from relief.peaks(), skipping ones the atlas already labels; best first
+export function reliefPeakItems(list, atlasPeaks) {
+  const out = [];
+  for (const p of list) {
+    const nn = p.name.toLowerCase();
+    if (atlasPeaks.some((a) => (nn && a.name.toLowerCase() === nn) || (Math.abs(a.lon - p.lon) < 0.03 && Math.abs(a.lat - p.lat) < 0.03))) continue;
+    const ele = p.ele ? p.ele.toLocaleString("en-US") : "";
+    const t = p.name ? (ele ? `${p.name} ${ele}` : p.name) : ele;
+    if (t) out.push({ t, st: "peak", kind: "peak", name: p.name || "Summit " + ele, lon: p.lon, lat: p.lat, ele: p.ele || 0, named: !!p.name });
+  }
+  return out.sort((a, b) => (b.named - a.named) || (b.ele - a.ele)).slice(0, 160);
+}
+// contour heights written along the bolder lines, a few per screen, upright
+export function drawContourLabels(sets, toScreen, { W, H, grid, textW, text, color, ctx }) {
+  const font = "500 10px Barlow, sans-serif", acc = [];
+  for (const set of sets) {
+    const a = set.major, L = set.majorL;
+    for (let q = 0; q < L.length; q += 19) {
+      const i = q * 4, p = toScreen(a[i], a[i + 1]), r = toScreen(a[i + 2], a[i + 3]);
+      if (!p || !r) continue;
+      const mx = (p[0] + r[0]) / 2, my = (p[1] + r[1]) / 2;
+      if (mx < 30 || my < 70 || mx > W - 30 || my > H - 30) continue;
+      if (acc.some(([ax, ay]) => Math.hypot(ax - mx, ay - my) < 170)) continue;
+      let ang = Math.atan2(r[1] - p[1], r[0] - p[0]);
+      if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
+      const t = Math.round(L[q]).toLocaleString("en-US"), w = textW(font, 0, t), h = 11;
+      const c = Math.abs(Math.cos(ang)), sn = Math.abs(Math.sin(ang));
+      const bw = w * c + h * sn, bh = w * sn + h * c, box = [mx - bw / 2, my - bh / 2, bw, bh];
+      if (!grid.free(box, 2)) continue;
+      grid.add(box); acc.push([mx, my]);
+      ctx.save(); ctx.translate(mx, my); ctx.rotate(ang); text(t, 0, 0, font, color, 0, "center"); ctx.restore();
+      if (acc.length >= 14) return;
+    }
+  }
+}
 
 // ---- towns and villages (GeoNames, population ≥ 1000) — shown only when zoomed in, from a grid index ----
 // zoom at which a town of this size may appear (smaller towns need a closer view)

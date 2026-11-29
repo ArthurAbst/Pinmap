@@ -63,9 +63,95 @@ export function createRelief(onUpdate) {
       e[y * 258 + x] = (4 * at(sx, sy) + 2 * (at(sx - 1, sy) + at(sx + 1, sy) + at(sx, sy - 1) + at(sx, sy + 1))
         + at(sx - 1, sy - 1) + at(sx + 1, sy - 1) + at(sx - 1, sy + 1) + at(sx + 1, sy + 1)) / 16;
     }
-    t.e = e; t.state = "ok";
+    t.e = e; t.raw = raw; t.state = "ok";
+    t.spots = spots(raw, t);
     trim();
   }
+  // Summits found in the data: the highest point of each 64-px block that is also the highest
+  // within ~25 px around it. Used to label heights where no named peak is known.
+  function spots(raw, t) {
+    const out = [];
+    for (let by = 0; by < 256; by += 64) for (let bx = 0; bx < 256; bx += 64) {
+      let m = -1e9, mi = 0;
+      for (let y = by; y < by + 64; y++) for (let x = bx; x < bx + 64; x++) { const v = raw[y * 256 + x]; if (v > m) { m = v; mi = y * 256 + x; } }
+      if (m < 300) continue;
+      const cx = mi % 256, cy = (mi / 256) | 0;
+      let top = true;
+      for (let y = Math.max(0, cy - 25); y <= Math.min(255, cy + 25) && top; y++)
+        for (let x = Math.max(0, cx - 25); x <= Math.min(255, cx + 25); x++) if (raw[y * 256 + x] > m) { top = false; break; }
+      // a maximum on the tile edge may just be a slope rising into the next tile
+      if (top && cx > 2 && cy > 2 && cx < 253 && cy < 253)
+        out.push({ lon: lonOf(t.x + (cx + 0.5) / 256, t.z), lat: latOf(t.y + (cy + 0.5) / 256, t.z), ele: Math.round(m) });
+    }
+    return out;
+  }
+  // Summit height near a point: the highest raw sample within ±2 px in the most detailed loaded
+  // tile — only from detailed data (z ≥ 10, ≤150 m per sample), where it's close to the truth.
+  function summitAt(lon, lat) {
+    for (let z = MAX_Z; z >= 10; z--) {
+      const fx = tx(lon, z), fy = ty(lat, z), t = cache.get(`${z}/${Math.floor(fx)}/${Math.floor(fy)}`);
+      if (t?.state !== "ok") continue;
+      const cx = Math.floor((fx - Math.floor(fx)) * 256), cy = Math.floor((fy - Math.floor(fy)) * 256);
+      let m = -1e9;
+      for (let y = Math.max(0, cy - 2); y <= Math.min(255, cy + 2); y++)
+        for (let x = Math.max(0, cx - 2); x <= Math.min(255, cx + 2); x++) m = Math.max(m, t.raw[y * 256 + x]);
+      return m > 0 ? Math.round(m) : null;
+    }
+    return null;
+  }
+
+  // ---------- named peaks (OpenStreetMap via Photon), fetched when the view settles ----------
+  const named = new Map();          // "name|lon|lat" -> { name, lon, lat }
+  const peakQ = { key: "", timer: 0, ctrl: null };
+  function askPeaks(lon, lat, km) {
+    const r = Math.max(3, Math.min(60, km)), g = r / 111;
+    const key = `${Math.round(lon / g)}|${Math.round(lat / g)}|${Math.round(Math.log2(r))}`;
+    if (key === peakQ.key) return;
+    peakQ.key = key; clearTimeout(peakQ.timer);
+    peakQ.timer = setTimeout(async () => {
+      peakQ.ctrl?.abort(); const c = (peakQ.ctrl = new AbortController());
+      const to = setTimeout(() => c.abort(), 8000);
+      try {
+        const qs = new URLSearchParams({ lat: lat.toFixed(4), lon: lon.toFixed(4), radius: r.toFixed(1), limit: "50", lang: "en" });
+        qs.append("osm_tag", "natural:peak"); qs.append("osm_tag", "natural:volcano");
+        const res = await fetch("https://photon.komoot.io/reverse?" + qs, { signal: c.signal });
+        if (!res.ok) throw new Error(res.status);
+        for (const f of (await res.json()).features || []) {
+          const [x, y] = f.geometry?.coordinates || [], name = f.properties?.name;
+          if (!name || x == null || /^\d/.test(name)) continue;
+          named.set(`${name}|${x.toFixed(3)}|${y.toFixed(3)}`, { name, lon: x, lat: y });
+        }
+        if (named.size > 600) for (const k of [...named.keys()].slice(0, named.size - 600)) named.delete(k);
+        poke();
+      } catch { if (peakQ.key === key) peakQ.key = ""; }   // let it try again on the next move
+      finally { clearTimeout(to); }
+    }, 400);
+  }
+  /** Peaks to label in the view: named ones (with heights from the data) and unnamed summits. */
+  function peaks({ bbox, kmPerPx, lat, viewKm }) {
+    const inView = (p) => {
+      const lon = ((p.lon - bbox[0]) % 360 + 360) % 360 + bbox[0];
+      return lon <= bbox[2] && p.lat >= bbox[1] && p.lat <= bbox[3];
+    };
+    const cLon = (bbox[0] + bbox[2]) / 2, cLat = (bbox[1] + bbox[3]) / 2;
+    askPeaks(cLon, cLat, viewKm / 2);
+    const out = [];
+    for (const p of named.values()) if (inView(p)) out.push({ ...p, ele: summitAt(p.lon, p.lat) });
+    // unnamed summits from the tiles at the current detail, unless a named peak is close
+    const z = tileZoom(kmPerPx, lat), near = 12 * kmPerPx;          // ~12 px
+    if (z < 10) return out;                                          // coarse data: heights would be too low
+    const kx = Math.cos(lat * RAD) * 111.32;
+    for (const t of cache.values()) {
+      if (t.z !== z || t.state !== "ok" || !t.spots) continue;
+      for (const s of t.spots) {
+        if (!inView(s)) continue;
+        if (out.some((p) => Math.hypot((p.lon - s.lon) * kx, (p.lat - s.lat) * 111) < Math.max(near, 0.8))) continue;
+        out.push({ name: "", ...s });
+      }
+    }
+    return out;
+  }
+
   function trim() {
     const done = [...cache.values()].filter((t) => t.state === "ok" || t.state === "none");
     if (done.length <= MAX_TILES) return;
@@ -79,7 +165,7 @@ export function createRelief(onUpdate) {
     const key = `${step}|${sx0}|${sy0}|${sx1}`;
     let s = t.sets.get(key);
     if (s) return s;
-    const e = t.e, minor = [], major = [];
+    const e = t.e, minor = [], major = [], majorL = [];
     const i0 = POS.findIndex((p) => p >= sx0 - 1e-6), j0 = POS.findIndex((p) => p >= sy0 - 1e-6);
     let i1 = 257, j1 = 257;
     while (POS[i1] > sx1 + 1e-6) i1--;
@@ -99,7 +185,8 @@ export function createRelief(onUpdate) {
         const f = (p, q) => (L - p) / (q - p || 1e-9);
         const tX = x0 + (x1 - x0) * f(a, b), rY = y0 + (y1 - y0) * f(b, c);
         const bX = x0 + (x1 - x0) * f(d, c), lY = y0 + (y1 - y0) * f(a, d);
-        const out = L % (step * 5) === 0 ? major : minor;
+        const isMajor = L % (step * 5) === 0, out = isMajor ? major : minor;
+        const n0 = major.length;
         switch (idx) {
           case 1: case 14: emit(out, x0, lY, bX, y1); break;
           case 2: case 13: emit(out, bX, y1, x1, rY); break;
@@ -110,9 +197,10 @@ export function createRelief(onUpdate) {
           case 5: emit(out, x0, lY, tX, y0); emit(out, bX, y1, x1, rY); break;
           case 10: emit(out, tX, y0, x1, rY); emit(out, x0, lY, bX, y1); break;
         }
+        if (isMajor) for (let q = n0; q < major.length; q += 4) majorL.push(L);
       }
     }
-    s = { minor: new Float32Array(minor), major: new Float32Array(major), step };
+    s = { minor: new Float32Array(minor), major: new Float32Array(major), majorL: new Float32Array(majorL), step };
     t.sets.set(key, s);
     return s;
   }
@@ -161,5 +249,5 @@ export function createRelief(onUpdate) {
     return out;
   }
 
-  return { sets };
+  return { sets, peaks };
 }
