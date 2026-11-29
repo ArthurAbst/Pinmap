@@ -9,7 +9,8 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129134649";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129143136";
+import { LAKES_MID_Z, smoothRing } from "./lakes.js?v=20261129143136";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -19,7 +20,7 @@ const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 export const COLOR_VARS = ["desk", "water", "land", "visited", "coast", "border", "admin1", "river", "grat",
   "label", "label-soft", "label-water", "label-phys", "label-halo", "landmark", "pin-label", "accent", "contour", "contour-label"];
 
-export function createMap(canvas, { world50, labels, initialView, relief }) {
+export function createMap(canvas, { world50, labels, initialView, relief, lakes }) {
   const projection = d3.geoNaturalEarth1().fitWidth(W0, { type: "Sphere" }).precision(0.2);
   const pathGen = d3.geoPath(projection);
   const H0 = pathGen.bounds({ type: "Sphere" })[1][1];
@@ -136,6 +137,35 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     composite();
     if (!detail && !detailLoading && ez() >= 3.6) emit("needDetail");
   }
+  // view extent in lon/lat: invert a grid of points over the snapshot
+  function viewLonLat(ox, oy, SW, SH) {
+    let lo0 = 180, lo1 = -180, la0 = 90, la1 = -90;
+    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
+      const ll = projection.invert([((SW * i) / 6 - ox - T.x) / T.k, ((SH * j) / 6 - oy - T.y) / T.k]);
+      if (!ll || !isFinite(ll[0]) || Math.abs(ll[0]) > 180.5 || Math.abs(ll[1]) > 90.5) continue;
+      lo0 = Math.min(lo0, ll[0]); lo1 = Math.max(lo1, ll[0]); la0 = Math.min(la0, ll[1]); la1 = Math.max(la1, ll[1]);
+    }
+    if (lo0 > lo1) return null;
+    const pad = Math.max(0.2, (lo1 - lo0) / 20);
+    return [Math.max(-180, lo0 - pad), Math.max(-85, la0 - pad), Math.min(180, lo1 + pad), Math.min(85, la1 + pad)];
+  }
+  // small lakes (OpenStreetMap), Path2D per loaded cell in world units, cached
+  const lakePaths = new WeakMap();
+  function drawLakes(g, z, px, ox, oy, SW, SH) {
+    if (!lakes || z < LAKES_MID_Z) return;
+    const bbox = viewLonLat(ox, oy, SW, SH);
+    if (!bbox) return;
+    for (const cell of lakes.visible({ bbox, z })) {
+      let P = lakePaths.get(cell);
+      if (!P) {
+        P = new Path2D();
+        for (const { rings } of cell.polys) for (const r of rings) smoothRing(P, r, (lo, la) => projection([lo, la]));
+        lakePaths.set(cell, P);
+      }
+      g.fillStyle = C.water; g.fill(P, "evenodd");
+      g.strokeStyle = C.coast; g.lineWidth = 0.5 * px; g.stroke(P);
+    }
+  }
   // relief: contour lines from elevation tiles, cached as Path2D in world units per contour set
   const contourPaths = new WeakMap();
   function segPath(arr) {
@@ -226,6 +256,7 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     }
     g.fillStyle = C.water; fill(L.lakes);
     g.strokeStyle = C.coast; g.lineWidth = 0.6 * px; stroke(L.lakes);
+    drawLakes(g, z, px, ox, oy, SW, SH);
 
     g.strokeStyle = C.border; g.lineWidth = 0.9 * px;
     g.setLineDash([4 * px, 1.8 * px, 1 * px, 1.8 * px]); stroke(L.borders); g.setLineDash([]);
@@ -495,6 +526,7 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     },
     setVisited(set) { visited = set; invalidate(); },
     reliefUpdated() { invalidate(); },
+    lakesUpdated() { invalidate(); },
     setTowns(rows, cities) {
       const cell = Math.abs(projection([1, 0])[0] - projection([0, 0])[0]);
       towns = new PointIndex(cell);

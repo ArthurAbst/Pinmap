@@ -8,13 +8,14 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText } from "./map.js?v=20261129134649";
+import { LAKES_MID_Z, smoothRing } from "./lakes.js?v=20261129143136";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText } from "./map.js?v=20261129143136";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
 const SPHERE = { type: "Sphere" };
 
-export function createGlobe(canvas, { world50, world110, labels, initialView, relief }) {
+export function createGlobe(canvas, { world50, world110, labels, initialView, relief, lakes }) {
   const countries = topojson.feature(world50, world50.objects.countries).features;
   const countryAt = makeCountryAt(countries);
   const areaByA3 = new Map();
@@ -217,6 +218,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     }
     ctx.fillStyle = C.water; fillChunks(F.lakes);
     ctx.strokeStyle = C.coast; ctx.lineWidth = 0.6; strokeChunks(F.lakes);
+    drawLakes(z);
     ctx.strokeStyle = C.border; ctx.lineWidth = 0.9; ctx.setLineDash([4, 1.8, 1, 1.8]); strokeChunks(L.borders); ctx.setLineDash([]);
     ctx.strokeStyle = C.coast; ctx.lineWidth = 1; strokeChunks(L.coast);
 
@@ -266,6 +268,42 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     ctx.font = font; ctx.letterSpacing = ls + "px"; ctx.textAlign = align; ctx.textBaseline = "middle";
     ctx.lineJoin = "round"; ctx.strokeStyle = C["label-halo"]; ctx.lineWidth = 3.5; ctx.strokeText(t, x, y);
     ctx.fillStyle = color; ctx.fillText(t, x, y);
+  }
+  // small lakes (OpenStreetMap): squares of lakes, each built once as a lon/lat path and laid onto the
+  // globe with one affine transform fitted to its corners
+  const lakePaths = new WeakMap();
+  function drawLakes(z) {
+    if (!lakes || z < LAKES_MID_Z) return;
+    front();
+    const clon = -rot[0], clat = -rot[1];
+    const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) / RAD + 0.2;
+    const lat0 = Math.max(-89, clat - a), lat1 = Math.min(89, clat + a);
+    const wl = Math.min(180, a / Math.cos(Math.min(89, Math.max(Math.abs(lat0), Math.abs(lat1))) * RAD));
+    const bbox = [clon - wl, lat0, clon + wl, lat1];
+    const cs = lakes.visible({ bbox, z });
+    if (!cs.length) return;
+    ctx.save();
+    ctx.fillStyle = C.water; ctx.strokeStyle = C.coast;
+    for (const cell of cs) for (const g of cell.buckets) {
+      const [x0, y0, x1, y1] = g.box;
+      if (!lakes.hits(g.box, bbox)) continue;
+      const s00 = sxy(x0, y1, 0), s10 = sxy(x1, y1, 0), s01 = sxy(x0, y0, 0);
+      if (!s00 || !s10 || !s01 || !sxy(x1, y0, 0)) continue;
+      const dx = x1 - x0 || 1e-6, dy = y0 - y1 || -1e-6;
+      const A = (s10[0] - s00[0]) / dx, B = (s10[1] - s00[1]) / dx, Cc = (s01[0] - s00[0]) / dy, D = (s01[1] - s00[1]) / dy;
+      const det = Math.abs(A * D - B * Cc);
+      if (Math.sqrt(det) * Math.max(dx, -dy) < 1.5) continue;                 // whole square below a pixel or so
+      let P = lakePaths.get(g);
+      if (!P) {
+        P = new Path2D();
+        for (const { rings } of g.polys) for (const r of rings) smoothRing(P, r, (lo, la) => [lo, la]);
+        lakePaths.set(g, P);
+      }
+      ctx.setTransform(dpr * A, dpr * B, dpr * Cc, dpr * D, dpr * (s00[0] - A * x0 - Cc * y1), dpr * (s00[1] - B * x0 - D * y1));
+      ctx.fill(P, "evenodd");
+      ctx.lineWidth = 0.5 / Math.sqrt(det); ctx.stroke(P);
+    }
+    ctx.restore();
   }
   // relief: contour lines from elevation tiles (only the bolder ones while spinning)
   let reliefView = null;
@@ -507,6 +545,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     },
     setVisited(set) { visited = set; schedule(); },
     reliefUpdated() { schedule(); },
+    lakesUpdated() { schedule(); },
     setTowns(rows, cities) {
       towns = new PointIndex(1);
       for (const it of buildTowns(rows, cities, (ll) => ll)) towns.add(it.lon, it.lat, it);

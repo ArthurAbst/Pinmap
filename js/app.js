@@ -1,13 +1,14 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129134649";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129134649";
-import * as store from "./store.js?v=20261129134649";
-import * as sync from "./sync.js?v=20261129134649";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129134649";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129134649";
-import { createRelief } from "./relief.js?v=20261129134649";
-import { createGlobe } from "./globe.js?v=20261129134649";
+import { createMap } from "./map.js?v=20261129143136";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129143136";
+import * as store from "./store.js?v=20261129143136";
+import * as sync from "./sync.js?v=20261129143136";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129143136";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129143136";
+import { createRelief } from "./relief.js?v=20261129143136";
+import { createLakes } from "./lakes.js?v=20261129143136";
+import { createGlobe } from "./globe.js?v=20261129143136";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -41,7 +42,8 @@ const mode = (() => { try { return localStorage.getItem(MODE_KEY) === "flat" ? "
   renderAccount(sync.getStatus());
 
   const relief = createRelief(() => map?.reliefUpdated());
-  map = mode === "globe" ? createGlobe($("#map"), { world50, world110, labels, initialView, relief }) : createMap($("#map"), { world50, labels, initialView, relief });
+  const lakes = createLakes(() => map?.lakesUpdated());
+  map = mode === "globe" ? createGlobe($("#map"), { world50, world110, labels, initialView, relief, lakes }) : createMap($("#map"), { world50, labels, initialView, relief, lakes });
   window.__map = map;   // handy for debugging in the console
   $("#zView").title = $("#zView").ariaLabel = mode === "globe" ? "Switch to flat map" : "Switch to globe";
   $("#zView").innerHTML = mode === "globe" ? ICON_FLAT : ICON_GLOBE;
