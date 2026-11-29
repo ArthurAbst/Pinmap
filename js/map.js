@@ -9,7 +9,7 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129130402";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129130939";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -17,7 +17,7 @@ const CELL = 50;                       // geometry chunk size in world units
 const MARGIN = 0.3;                    // snapshot margin around the viewport (fraction)
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 export const COLOR_VARS = ["desk", "water", "land", "visited", "coast", "border", "admin1", "river", "grat",
-  "label", "label-soft", "label-water", "label-phys", "label-halo", "landmark", "pin-label", "accent", "contour"];
+  "label", "label-soft", "label-water", "label-phys", "label-halo", "landmark", "pin-label", "accent", "contour", "contour-label"];
 
 export function createMap(canvas, { world50, labels, initialView, relief }) {
   const projection = d3.geoNaturalEarth1().fitWidth(W0, { type: "Sphere" }).precision(0.2);
@@ -274,14 +274,9 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
       if (sx < -ox - 100 || sy < -oy - 20 || sx > W + ox + 100 || sy > H + oy + 20) continue;
       placeLabel(grid, z, it, sx, sy);
     }
-    if (reliefView) {
-      for (const it of reliefPeakItems(relief.peaks(reliefView), atlasPeaks)) {
-        const p = projection([it.lon, it.lat]); if (!p) continue;
-        const sx = T.k * p[0] + T.x, sy = T.k * p[1] + T.y;
-        if (sx < -ox || sy < -oy || sx > W + ox || sy > H + oy) continue;
-        placeLabel(grid, z, it, sx, sy);
-      }
-    }
+    if (reliefView) placePeaks(reliefPeakItems(relief.peaks(reliefView), atlasPeaks), z, (lon, lat) => {
+      const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
+    }, (it, sx, sy) => placeLabel(grid, z, it, sx, sy), W, H);
     // towns last, biggest first, so they never push out cities or sights
     if (towns && z >= 6.2) {
       const x0 = (-ox - 100 - T.x) / T.k, x1 = (W + ox + 100 - T.x) / T.k;
@@ -294,7 +289,7 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     }
     if (reliefView) drawContourLabels(reliefView.sets, (lon, lat) => {
       const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
-    }, { W, H, grid, textW, text, color: C["label-phys"], ctx: G });
+    }, { W, H, grid, textW, text, color: C["contour-label"], ctx: G });
   }
   function placeLabel(grid, z, it, sx, sy) {
     const s = STYLE[it.st];
@@ -303,24 +298,25 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     const tw = textW(font, ls, t), th = s.size + 2;
     if (s.area) {
       const box = [sx - tw / 2, sy - th / 2, tw, th];
-      if (!grid.free(box, 2)) return;
+      if (!grid.free(box, 2)) return false;
       grid.add(box);
       text(t, sx, sy, font, C[s.color], ls, "center");
       placed.push({ it, sx, sy, box });
-      return;
+      return true;
     }
     const r = s.sym ? 4 : 0;
     let box = [sx + r + 3, sy - th / 2, tw, th], align = "left";
     const symBox = [sx - r - 1, sy - r - 1, 2 * r + 2, 2 * r + 2];
-    if (!grid.free(symBox, 0)) return;
+    if (!grid.free(symBox, 0)) return false;
     if (!grid.free(box, 1)) {
       box = [sx - r - 3 - tw, sy - th / 2, tw, th]; align = "right";
-      if (!grid.free(box, 1)) return;
+      if (!grid.free(box, 1)) return false;
     }
     grid.add(box); grid.add(symBox);
     drawSymbol(s.sym, sx, sy);
     text(t, align === "left" ? sx + r + 3 : sx - r - 3, sy, font, C[s.color], ls, align);
     placed.push({ it, sx, sy, box });
+    return true;
   }
 
   function drawSymbol(sym, x, y) {
@@ -671,7 +667,7 @@ export const STYLE = {
 };
 
 // ---- relief labels shared by both maps ----
-// peak items from relief.peaks(), skipping ones the atlas already labels; best first
+// peak items from relief.peaks(), skipping ones the atlas already labels; highest first
 export function reliefPeakItems(list, atlasPeaks) {
   const out = [];
   for (const p of list) {
@@ -679,13 +675,26 @@ export function reliefPeakItems(list, atlasPeaks) {
     if (atlasPeaks.some((a) => (nn && a.name.toLowerCase() === nn) || (Math.abs(a.lon - p.lon) < 0.03 && Math.abs(a.lat - p.lat) < 0.03))) continue;
     const ele = p.ele ? p.ele.toLocaleString("en-US") : "";
     const t = p.name ? (ele ? `${p.name} ${ele}` : p.name) : ele;
-    if (t) out.push({ t, st: "peak", kind: "peak", name: p.name || "Summit " + ele, lon: p.lon, lat: p.lat, ele: p.ele || 0, named: !!p.name });
+    if (t) out.push({ t, st: "peak", kind: "peak", name: p.name || "Summit " + ele, lon: p.lon, lat: p.lat, h: (p.h || 0) + (p.name ? 150 : 0) });
   }
-  return out.sort((a, b) => (b.named - a.named) || (b.ele - a.ele)).slice(0, 160);
+  return out.sort((a, b) => b.h - a.h);
+}
+// Peaks appear gradually: only a few of the highest when zoomed out, more as you zoom in,
+// and never closer than ~130 px to each other.
+export function placePeaks(list, z, toScreen, place, W, H) {
+  const max = z < 7 ? 0 : z < 8 ? 4 : z < 9 ? 7 : z < 10 ? 10 : z < 11 ? 14 : 20;
+  const done = [];
+  for (const it of list) {
+    if (done.length >= max) break;
+    const p = toScreen(it.lon, it.lat);
+    if (!p || p[0] < 0 || p[1] < 60 || p[0] > W || p[1] > H) continue;
+    if (done.some(([x, y]) => Math.hypot(x - p[0], y - p[1]) < 130)) continue;
+    if (place(it, p[0], p[1])) done.push(p);
+  }
 }
 // contour heights written along the bolder lines, a few per screen, upright
 export function drawContourLabels(sets, toScreen, { W, H, grid, textW, text, color, ctx }) {
-  const font = "500 10px Barlow, sans-serif", acc = [];
+  const font = "400 9.5px Barlow, sans-serif", acc = [];
   for (const set of sets) {
     const a = set.major, L = set.majorL;
     for (let q = 0; q < L.length; q += 19) {
@@ -696,7 +705,7 @@ export function drawContourLabels(sets, toScreen, { W, H, grid, textW, text, col
       if (acc.some(([ax, ay]) => Math.hypot(ax - mx, ay - my) < 170)) continue;
       let ang = Math.atan2(r[1] - p[1], r[0] - p[0]);
       if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
-      const t = Math.round(L[q]).toLocaleString("en-US"), w = textW(font, 0, t), h = 11;
+      const t = Math.round(L[q]).toLocaleString("en-US"), w = textW(font, 0, t), h = 10;
       const c = Math.abs(Math.cos(ang)), sn = Math.abs(Math.sin(ang));
       const bw = w * c + h * sn, bh = w * sn + h * c, box = [mx - bw / 2, my - bh / 2, bw, bh];
       if (!grid.free(box, 2)) continue;

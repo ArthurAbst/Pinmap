@@ -8,7 +8,7 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, drawContourLabels } from "./map.js?v=20261129130402";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, drawContourLabels, placePeaks } from "./map.js?v=20261129130939";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -314,13 +314,8 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
       if (sx < -100 || sy < -20 || sx > W + 100 || sy > H + 20) continue;
       if (placeLabel(grid, z, it, sx, sy, inDisc) && ++n >= budget) return;
     }
-    if (reliefView && !interacting) {
-      for (const it of reliefPeakItems(relief.peaks(reliefView), atlasPeaks)) {
-        const p = sxy(it.lon, it.lat, 0.06);
-        if (!p || p[0] < -40 || p[1] < -20 || p[0] > W + 40 || p[1] > H + 20) continue;
-        if (placeLabel(grid, z, it, p[0], p[1], inDisc) && ++n >= budget) return;
-      }
-    }
+    if (reliefView && !interacting) placePeaks(reliefPeakItems(relief.peaks(reliefView), atlasPeaks), z,
+      (lon, lat) => sxy(lon, lat, 0.06), (it, sx, sy) => placeLabel(grid, z, it, sx, sy, inDisc), W, H);
     // towns last, biggest first, so they never push out cities or sights
     if (towns && z >= 6.2) {
       const clon = -rot[0], clat = -rot[1];
@@ -334,7 +329,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
         if (placeLabel(grid, z, it, p[0], p[1], inDisc) && ++n >= budget) return;
       }
     }
-    if (reliefView && !interacting) drawContourLabels(reliefView.sets, (lon, lat) => sxy(lon, lat, 0.02), { W, H, grid, textW, text, color: C["label-phys"], ctx });
+    if (reliefView && !interacting) drawContourLabels(reliefView.sets, (lon, lat) => sxy(lon, lat, 0.02), { W, H, grid, textW, text, color: C["contour-label"], ctx });
   }
   function placeLabel(grid, z, it, sx, sy, inDisc) {
     const s = STYLE[it.st];

@@ -99,6 +99,19 @@ export function createRelief(onUpdate) {
     }
     return null;
   }
+  // rough height (any loaded detail) — only to rank peaks, never shown
+  function roughAt(lon, lat) {
+    for (let z = MAX_Z; z >= 1; z--) {
+      const fx = tx(lon, z), fy = ty(lat, z), t = cache.get(`${z}/${Math.floor(fx)}/${Math.floor(fy)}`);
+      if (t?.state !== "ok") continue;
+      const cx = Math.floor((fx - Math.floor(fx)) * 256), cy = Math.floor((fy - Math.floor(fy)) * 256);
+      let m = -1e9;
+      for (let y = Math.max(0, cy - 1); y <= Math.min(255, cy + 1); y++)
+        for (let x = Math.max(0, cx - 1); x <= Math.min(255, cx + 1); x++) m = Math.max(m, t.raw[y * 256 + x]);
+      return m;
+    }
+    return 0;
+  }
 
   // ---------- named peaks (OpenStreetMap via Photon), fetched when the view settles ----------
   const named = new Map();          // "name|lon|lat" -> { name, lon, lat }
@@ -118,7 +131,7 @@ export function createRelief(onUpdate) {
         if (!res.ok) throw new Error(res.status);
         for (const f of (await res.json()).features || []) {
           const [x, y] = f.geometry?.coordinates || [], name = f.properties?.name;
-          if (!name || x == null || /^\d/.test(name)) continue;
+          if (!name || x == null || /^\d/.test(name) || !/[A-Za-z]/.test(name)) continue;
           named.set(`${name}|${x.toFixed(3)}|${y.toFixed(3)}`, { name, lon: x, lat: y });
         }
         if (named.size > 600) for (const k of [...named.keys()].slice(0, named.size - 600)) named.delete(k);
@@ -136,7 +149,7 @@ export function createRelief(onUpdate) {
     const cLon = (bbox[0] + bbox[2]) / 2, cLat = (bbox[1] + bbox[3]) / 2;
     askPeaks(cLon, cLat, viewKm / 2);
     const out = [];
-    for (const p of named.values()) if (inView(p)) out.push({ ...p, ele: summitAt(p.lon, p.lat) });
+    for (const p of named.values()) if (inView(p)) out.push({ ...p, ele: summitAt(p.lon, p.lat), h: roughAt(p.lon, p.lat) });
     // unnamed summits from the tiles at the current detail, unless a named peak is close
     const z = tileZoom(kmPerPx, lat), near = 12 * kmPerPx;          // ~12 px
     if (z < 10) return out;                                          // coarse data: heights would be too low
@@ -146,7 +159,7 @@ export function createRelief(onUpdate) {
       for (const s of t.spots) {
         if (!inView(s)) continue;
         if (out.some((p) => Math.hypot((p.lon - s.lon) * kx, (p.lat - s.lat) * 111) < Math.max(near, 0.8))) continue;
-        out.push({ name: "", ...s });
+        out.push({ name: "", ...s, h: s.ele });
       }
     }
     return out;
