@@ -1,12 +1,12 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129122411";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129122411";
-import * as store from "./store.js?v=20261129122411";
-import * as sync from "./sync.js?v=20261129122411";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129122411";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129122411";
-import { createGlobe } from "./globe.js?v=20261129122411";
+import { createMap } from "./map.js?v=20261129123211";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129123211";
+import * as store from "./store.js?v=20261129123211";
+import * as sync from "./sync.js?v=20261129123211";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129123211";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129123211";
+import { createGlobe } from "./globe.js?v=20261129123211";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -190,14 +190,12 @@ function onMapClick({ x, y, lon, lat, feature }) {
   if (wizOpen()) return wizChoose({ name: feature ? feature.name || feature.t : "", kind: feature ? feature.kind : "", lon, lat });
   if (!$("#peek").hidden) { hidePeek(); return; }   // first tap outside just closes the preview
   const country = map.countryAt(lon, lat);
-  if (moving) return openPopover({ name: feature ? feature.name || feature.t : "", kind: feature ? feature.kind : "", lon, lat, country, source: feature ? "map" : "click", moveId: moving });
   // missed a pin by a little? offer it in the popover
   const nearId = map.nearestPin?.(x, y, 70);
   openPopover({ name: feature ? feature.name || feature.t : "", kind: feature ? feature.kind : "", lon, lat, country, source: feature ? "map" : "click", nearId });
 }
 function onPinClick(id) {
   if (wizOpen()) return wizChoose({ placeId: id });
-  if (moving) return toast(id === moving ? "That's where it is now — tap the new spot" : "That's another place — tap an empty spot");
   showPeek(id, true);
 }
 
@@ -225,20 +223,13 @@ function openPopover(d) {
     $("#pNear").innerHTML = `<i></i><span>Open <b>${esc(near.name)}</b> instead</span>`;
     $("#pNear").dataset.id = near.id;
   }
-  const mv = d.moveId && state.places.get(d.moveId);
-  if (mv) {
-    $("#pNear").hidden = true;
-    $("#pName").value = mv.name;                 // keeps its name unless you pick something from the list
-    state.draft.name = ""; state.draft.keepName = mv.name; state.draft.kind = mv.kind || "";
-  }
-  $("#pAdd").textContent = mv ? "Move here" : "Stick a pin";
-  $("#pName").placeholder = mv ? "Name" : "…or type a name";
-  updateKeep();
+  $("#pAdd").textContent = "Stick a pin";
+  $("#pName").placeholder = "…or type a name";
   map.setTarget([d.lon, d.lat]);
   $("#pop").hidden = false;
-  startPick(mv ? { ...d, preselect: false } : d);
+  startPick(d);
   positionPopover();
-  if (!d.name && !mv && !isPhone()) $("#pName").focus();
+  if (!d.name && !isPhone()) $("#pName").focus();
 }
 function closePopover() {
   $("#pop").hidden = true; state.draft = null;
@@ -283,7 +274,7 @@ async function startPick(d) {
   const Ro = Math.max(0.4, Math.min(6, kpp * 50));             // OpenStreetMap: tighter, it is dense
   const local = search ? search.around(d.lon, d.lat, R, 20) : [];
   const first = d.name ? [{ name: d.name, kind: d.kind || "", lon: d.lon, lat: d.lat, km: 0, top: true }] : [];
-  pick.at = d; pick.sel = d.name && d.preselect !== false ? 0 : -1; pick.failed = false;
+  pick.at = d; pick.sel = d.name ? 0 : -1; pick.failed = false;
   pick.items = mergePick([...first, ...local], Ro * 2);
   renderPick();
   search?.loadGazetteer("data/gazetteer.json").then(() => {
@@ -353,17 +344,9 @@ $("#pList").addEventListener("click", (e) => {
   state.draft.country = map.countryAt(at.lon, at.lat) || state.draft.country;
   $("#pMeta").textContent = [state.draft.country?.name || state.draft.countryName || "", fmtLL(at.lon, at.lat)].filter(Boolean).join(" · ");
   map.setTarget([at.lon, at.lat]);
-  selPick(); keepPointVisible(); updateKeep();
+  selPick(); keepPointVisible();
 });
 function selPick() { document.querySelectorAll("#pList [data-k]").forEach((x) => x.setAttribute("aria-selected", +x.dataset.k === pick.sel)); }
-// moving a pin: the name you had can be brought back after picking another name from the list
-function updateKeep() {
-  const k = state.draft?.keepName, b = $("#pKeep");
-  b.hidden = !k || $("#pName").value.trim() === k;
-  if (!b.hidden) b.textContent = `↺ Keep the name “${k}”`;
-}
-$("#pKeep").addEventListener("click", () => { $("#pName").value = state.draft?.keepName || ""; updateKeep(); positionPopover(); });
-$("#pName").addEventListener("input", updateKeep);
 $("#pName").addEventListener("input", () => {
   if (pick.sel >= 0 && norm($("#pName").value) !== pick.items[pick.sel]?.nn) { pick.sel = -1; selPick(); }
 });
@@ -382,42 +365,10 @@ $("#pNear").addEventListener("click", () => { const id = $("#pNear").dataset.id;
 $("#pName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#pAdd").click(); });
 $("#pAdd").addEventListener("click", async () => {
   const d = state.draft; if (!d) return;
-  if (d.moveId) return finishMove(d);
   const p = await createPlace({ name: $("#pName").value, lon: d.lon, lat: d.lat, status: d.status, kind: d.kind, country: d.country, countryName: d.countryName, source: d.source });
   closePopover();
   openCard(p.id);
 });
-
-// ---------------- moving a pin to another spot ----------------
-let moving = null;   // id of the place being moved
-function startMove(id) {
-  const p = state.places.get(id); if (!p) return;
-  if (wizOpen()) wizCancel();
-  moving = id;
-  closeCard(); hidePeek(); closePopover(); toggleList(false);
-  $("#mvName").textContent = p.name;
-  $("#moveBar").hidden = false; document.body.classList.add("moving");
-}
-function endMove(reopen) {
-  const id = moving; moving = null;
-  $("#moveBar").hidden = true; document.body.classList.remove("moving");
-  closePopover();
-  if (reopen && id && state.places.has(id)) openCard(id);
-}
-async function finishMove(d) {
-  const p = state.places.get(d.moveId); if (!p) return endMove(false);
-  const country = d.country || map.countryAt(d.lon, d.lat);
-  Object.assign(p, {
-    lon: +d.lon.toFixed(5), lat: +d.lat.toFixed(5), name: $("#pName").value.trim() || p.name,
-    kind: d.kind || "", a3: country?.a3 || "", country: country?.name || d.countryName || "",
-  });
-  await store.putPlace(p);
-  refresh();
-  endMove(true);
-  toast(`Moved “${p.name}”`);
-}
-$("#cMove").addEventListener("click", () => state.current && startMove(state.current));
-$("#mvCancel").addEventListener("click", () => endMove(true));
 
 async function createPlace({ name, lon, lat, status = "visited", kind = "", country, countryName = "", source = "click" }) {
   country = country || map.countryAt(lon, lat);
@@ -447,7 +398,7 @@ async function openCard(id) {
   $("#card").hidden = false;
   await renderTrips();
 }
-function closeCard() { $("#card").hidden = true; state.current = null; revokePhotos(); }
+function closeCard() { $("#card").hidden = true; state.current = null; revokePhotos(); closeCardRes(); }
 
 function scheduleSave() {
   const p = state.places.get(state.current); if (!p) return;
@@ -458,6 +409,80 @@ function scheduleSave() {
   saveTimer = setTimeout(async () => { await store.putPlace(p); $("#cSaved").textContent = "Saved"; refresh(); }, 400);
 }
 ["#cName", "#cNotes"].forEach((s) => $(s).addEventListener("input", scheduleSave));
+
+// ---- the name field doubles as a place search: type to rename, or pick a result to move the pin there ----
+const cs = { results: [], online: null, sel: -1, timer: 0, orig: "" };
+$("#cName").addEventListener("focus", () => { cs.orig = $("#cName").value.trim(); });
+$("#cName").addEventListener("input", () => { clearTimeout(cs.timer); cs.timer = setTimeout(runCardSearch, 200); });
+$("#cName").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("#cName")) closeCardRes(); }, 250));
+$("#cName").addEventListener("keydown", (e) => {
+  const n = $("#cRes").hidden ? 0 : $("#cRes").querySelectorAll("[data-n]").length;
+  if (e.key === "ArrowDown" && n) { e.preventDefault(); setCardSel(Math.min(n - 1, cs.sel + 1)); }
+  else if (e.key === "ArrowUp" && n) { e.preventDefault(); setCardSel(Math.max(-1, cs.sel - 1)); }
+  else if (e.key === "Enter") { e.preventDefault(); if (cs.sel >= 0) $(`#cRes [data-n="${cs.sel}"]`)?.click(); else $("#cName").blur(); }
+  else if (e.key === "Escape" && !$("#cRes").hidden) { e.preventDefault(); e.stopPropagation(); closeCardRes(); }
+});
+function closeCardRes() { $("#cRes").hidden = true; cs.sel = -1; cs.online = null; }
+function setCardSel(i) {
+  cs.sel = i;
+  document.querySelectorAll("#cRes [data-n]").forEach((b) => b.setAttribute("aria-selected", +b.dataset.n === i));
+  $(`#cRes [data-n="${i}"]`)?.scrollIntoView({ block: "nearest" });
+}
+async function runCardSearch() {
+  const p = state.places.get(state.current), text = $("#cName").value.trim();
+  if (!p || !search || text.length < 2 || text === cs.orig) return closeCardRes();
+  await search.loadGazetteer("data/gazetteer.json");
+  if ($("#cName").value.trim() !== text || state.current !== p.id) return;
+  // places close to the pin first: "Kuta" here means the Kuta nearby, not one across the world
+  const found = search.search(text, [], 16).map((it) => ({ ...it, km: km(p, it) }));
+  const near = found.filter((it) => it.km <= 150), far = found.filter((it) => it.km > 150);
+  cs.results = [...near, ...far].slice(0, 8);
+  cs.online = null; cs.sel = -1;
+  renderCardRes(text);
+}
+function renderCardRes(text) {
+  const r = cs.results, away = (k) => (k < 1 ? "here" : `${k < 10 ? k.toFixed(1) : Math.round(k).toLocaleString("en-US")} km away`);
+  const row = (it, i) => `<button class="res" type="button" role="option" data-n="${i}" aria-selected="${i === cs.sel}"><span class="ic">${ICON[it.kind] || "•"}</span><span><b>${esc(it.name)}</b><small>${esc([kindLabel(it.kind), it.country || it.sub?.split(",").slice(-1)[0]?.trim(), away(it.km)].filter(Boolean).join(" · "))}</small></span></button>`;
+  let html = `<div class="res-sec">Pick one to move the pin there</div>` + r.map(row).join("");
+  if (cs.online === "loading") html += `<p class="res-note">Searching OpenStreetMap…</p>`;
+  else if (Array.isArray(cs.online)) html += cs.online.length ? cs.online.map((it, i) => row(it, r.length + i)).join("") : `<p class="res-note">Nothing more online.</p>`;
+  else if (typeof cs.online === "string") html += `<p class="res-note">${esc(cs.online)}</p>`;
+  else html += `<button class="res res-online" type="button" data-online="1"><span class="ic">⌕</span><span><b>Search OpenStreetMap for “${esc(text)}”</b><small>Villages, beaches, streets, anything not listed</small></span></button>`;
+  $("#cRes").innerHTML = html;
+  $("#cRes").hidden = false;
+}
+// keep the keyboard / focus while tapping the list
+$("#cRes").addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") e.preventDefault(); });
+$("#cRes").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const p = state.places.get(state.current); if (!p) return;
+  if (b.dataset.online) {
+    const text = $("#cName").value.trim();
+    cs.online = "loading"; renderCardRes(text); $("#cName").focus();
+    try { cs.online = (await searchOnline(text)).map((it) => ({ ...it, km: km(p, it) })).sort((a, c) => a.km - c.km); }
+    catch { cs.online = "OpenStreetMap search isn't reachable right now."; }
+    if (state.current === p.id) { renderCardRes(text); $("#cName").focus(); }
+    return;
+  }
+  const i = +b.dataset.n, it = i < cs.results.length ? cs.results[i] : cs.online?.[i - cs.results.length];
+  if (it) await movePlace(p, it);
+});
+async function movePlace(p, it) {
+  clearTimeout(saveTimer); clearTimeout(cs.timer);
+  const country = map.countryAt(it.lon, it.lat);
+  Object.assign(p, {
+    name: it.name, lon: +it.lon.toFixed(5), lat: +it.lat.toFixed(5), kind: it.kind || "",
+    a3: country?.a3 || "", country: country?.name || it.country || "",
+  });
+  await store.putPlace(p);
+  closeCardRes();
+  $("#cName").value = p.name; cs.orig = p.name; $("#cName").blur();
+  $("#cMeta").textContent = [p.kind ? kindLabel(p.kind) : "", p.country, fmtLL(p.lon, p.lat)].filter(Boolean).join(" · ");
+  $("#cSaved").textContent = "Saved";
+  refresh();
+  map.flyTo(p.lon, p.lat, Math.max(map.zoomLevel(), zoomFor(p.kind)), innerWidth > 700 ? 180 : 0, isPhone() ? $("#card").offsetHeight / 2 : 0);
+  toast(`Pin moved to ${p.name}`);
+}
 function resetDelete() { const b = $("#cDelete"); b.textContent = "Delete place"; b.dataset.armed = ""; }
 $("#cDelete").addEventListener("click", async () => {
   const b = $("#cDelete");
@@ -689,7 +714,6 @@ function visitsText(vs) {
 async function wizStart(files) {
   files = files.filter(isImage);
   if (!files.length) return;
-  if (moving) endMove(false);
   closeCard(); toggleList(false); closePopover(); hidePeek(); closeResults();
   Object.assign(wiz, { groups: [], gi: 0, choice: null, trip: null, online: null });
   document.body.classList.add("wizard-on");
@@ -1453,7 +1477,7 @@ $("#results").addEventListener("click", async (e) => {
   const i = +b.dataset.n;
   const it = i < state.results.length ? state.results[i] : state.online[i - state.results.length];
   closeResults(); q.blur();
-  if (it.mine && !moving) {
+  if (it.mine) {
     await openCard(it.id);
     map.flyTo(it.lon, it.lat, Math.max(6, map.zoomLevel()), innerWidth > 700 ? 180 : 0);
     return;
@@ -1462,7 +1486,7 @@ $("#results").addEventListener("click", async (e) => {
   map.setTarget([it.lon, it.lat]);
   await map.flyTo(it.lon, it.lat, zoomFor(it.kind, it.sight));
   const country = map.countryAt(it.lon, it.lat);
-  openPopover({ name: it.name, kind: it.kind, lon: it.lon, lat: it.lat, country, countryName: it.country, source: it.source || "atlas", moveId: moving || undefined });
+  openPopover({ name: it.name, kind: it.kind, lon: it.lon, lat: it.lat, country, countryName: it.country, source: it.source || "atlas" });
 });
 
 // ---------------- file pickers ----------------
@@ -1495,7 +1519,6 @@ document.addEventListener("keydown", (e) => {
     if (!$("#auth").hidden) closeAuth();
     else if (!$("#peek").hidden) hidePeek();
     else if (!$("#pop").hidden) closePopover();
-    else if (moving) endMove(true);
     else if (wizOpen()) wizCancel();
     else if (!$("#card").hidden) closeCard();
   }

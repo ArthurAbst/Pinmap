@@ -136,12 +136,6 @@ textarea{resize:vertical;min-height:120px;line-height:1.5}
 .tip{position:absolute;z-index:8;pointer-events:none;background:var(--ink);color:var(--surface);font-size:13px;padding:4px 8px;border-radius:6px;white-space:nowrap}
 .toast{position:absolute;left:50%;top:76px;transform:translateX(-50%);background:var(--ink);color:var(--surface);padding:8px 14px;border-radius:10px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.on{opacity:1}
-.cmeta{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}
-.cmeta .linkbtn.linkbtn{min-height:0;padding:2px 0;font-size:14px;text-decoration:none;font-weight:600}
-.movebar{position:absolute;left:50%;top:76px;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:12px;background:var(--surface);box-shadow:var(--shadow);border-radius:14px;padding:8px 8px 8px 16px;font-size:15px;max-width:calc(100% - 24px)}
-.movebar b{font-weight:600}
-.linkbtn.keepname{display:block;margin:-4px 0 4px;min-height:0;padding:4px 0;font-size:13px;text-decoration:none;font-weight:600}
-body.moving .hint{display:none}
 .credit{position:absolute;left:14px;bottom:8px;margin:0;font-size:12px;color:var(--ink-soft);z-index:2;background:color-mix(in srgb,var(--surface) 82%,transparent);padding:2px 8px;border-radius:6px}
 
 .lightbox{position:fixed;inset:0;background:rgba(6,12,18,.92);z-index:20}
@@ -166,7 +160,6 @@ body.moving .hint{display:none}
   .plist{max-height:min(34vh,252px)}
   .credit{display:none}
   .hint{bottom:16px;max-width:calc(100% - 90px);left:12px;transform:none;border-radius:12px}
-  .movebar{left:8px;right:8px;transform:none;top:70px;font-size:14px}
   .zoomctl{bottom:16px;right:8px}
 }
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
@@ -366,5 +359,8 @@ body.wizard-on .search{visibility:hidden}
 .lightbox:fullscreen{background:#000}
 .lb-bar label{display:flex;align-items:center;gap:8px;white-space:nowrap}
 .lb-bar select{margin-left:0}
-body.moving .toast{top:132px}
-.movebar[hidden],.keepname[hidden]{display:none}
+
+/* the place name doubles as a search: results below it move the pin */
+.cres{flex:none;margin:-4px 0 10px;border:1px solid var(--line);border-radius:12px;padding:4px;max-height:min(42vh,360px);overflow:auto;background:var(--surface)}
+.cres[hidden]{display:none}
+.cres .res-sec{padding:6px 10px 2px}

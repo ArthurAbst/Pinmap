@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Barlow:wght@400;500;600&family=Spectral:ital,wght@1,400;1,500&display=swap" rel="stylesheet">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%226%22 fill=%22%23d8312b%22/%3E%3Cpath d=%22M12 14v9%22 stroke=%22%23555%22 stroke-width=%222%22/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261129122411">
+<link rel="stylesheet" href="style.css?v=20261129123211">
 </head>
 <body>
 <div class="file-inputs" aria-hidden="true">
@@ -47,10 +47,11 @@
 
   <aside id="card" class="panel right" hidden aria-label="Place">
     <div class="panel-head">
-      <input id="cName" class="title-in" aria-label="Place name">
+      <input id="cName" class="title-in" aria-label="Place name — type to rename, or pick a result to move the pin" autocomplete="off">
       <button class="x" data-close="card" aria-label="Close">×</button>
     </div>
-    <p class="meta cmeta"><span id="cMeta"></span><button type="button" class="linkbtn" id="cMove">Move pin</button></p>
+    <div id="cRes" class="cres" role="listbox" aria-label="Move the pin to" hidden></div>
+    <p id="cMeta" class="meta"></p>
     <div class="photos-head"><span class="lbl">Trips &amp; photos</span><button type="button" class="btn small" id="tripNew">+ Trip</button></div>
     <div id="cTrips" class="trips"></div>
     <label class="lbl" for="cNotes">Notes</label>
@@ -88,7 +89,6 @@
       <div id="pList" class="plist" role="listbox" aria-label="Places nearby"></div>
     </div>
     <input id="pName" aria-label="Name of the new place">
-    <button type="button" class="linkbtn keepname" id="pKeep" hidden></button>
     <div class="row"><button id="pCancel" class="btn ghost">Cancel</button><button id="pAdd" class="btn primary">Stick a pin</button></div>
   </div>
 
@@ -99,7 +99,6 @@
     <button id="zView" aria-label="Switch view"></button>
   </div>
 
-  <div id="moveBar" class="movebar" hidden role="status"><span>Tap the new spot for <b id="mvName"></b> — or search above</span><button type="button" class="btn small" id="mvCancel">Cancel</button></div>
   <div id="hint" class="hint" hidden>Click anywhere on the map to stick a pin, or search for a place above.</div>
   <div id="tip" class="tip" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -130,6 +129,6 @@
 <script src="vendor/topojson-client.min.js"></script>
 <script src="vendor/exifr.lite.umd.js"></script>
 <script src="vendor/supabase.js"></script>
-<script type="module" src="js/app.js?v=20261129122411"></script>
+<script type="module" src="js/app.js?v=20261129123211"></script>
 </body>
 </html>
