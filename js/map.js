@@ -9,8 +9,8 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129153542";
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129153542";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129161247";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129161247";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -335,8 +335,8 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
   function placeLabel(grid, z, it, sx, sy) {
     const s = STYLE[it.st];
     const t = s.upper ? (it.up ||= it.t.toUpperCase()) : it.t;
-    const font = s.font(z), ls = s.ls || 0;
-    const tw = textW(font, ls, t), th = s.size + 2;
+    const font = (it.font || s.font)(z), ls = it.ls ?? s.ls ?? 0;
+    const tw = textW(font, ls, t), th = (it.size || s.size) + 2;
     if (s.area) {
       const box = [sx - tw / 2, sy - th / 2, tw, th];
       if (!grid.free(box, 2)) return false;
@@ -831,6 +831,24 @@ export function buildTowns(rows, cities, project) {
   return out;
 }
 
+// Label hierarchy: what shows up at which zoom, and how big. Rough zoom guide (globe): the whole
+// planet ≈ 2, a continent ≈ 3–3.5, a country ≈ 4.5–5, a region ≈ 6–7. Importance also sets the size.
+const KM2 = 6371 * 6371;
+// shorter country names for the map itself (search and stats keep the full ones)
+const SHORT = {
+  "People's Republic of China": "China", "United States of America": "United States", "Democratic Republic of the Congo": "DR Congo",
+  "Republic of the Congo": "Congo", "Central African Republic": "Central African Rep.", "Bosnia and Herzegovina": "Bosnia and Herz.",
+  "United Arab Emirates": "UAE", "Federated States of Micronesia": "Micronesia", "Turkish Republic of Northern Cyprus": "N. Cyprus",
+  "French Southern and Antarctic Lands": "Fr. Southern Lands", "South Georgia and the South Sandwich Islands": "S. Georgia",
+  "Heard Island and McDonald Islands": "Heard I.", "Saint Vincent and the Grenadines": "St. Vincent", "Dominican Republic": "Dominican Rep.",
+  "Equatorial Guinea": "Eq. Guinea", "Saint Kitts and Nevis": "St. Kitts", "Saint Pierre and Miquelon": "St. Pierre",
+  "Antigua and Barbuda": "Antigua", "São Tomé and Príncipe": "São Tomé", "Trinidad and Tobago": "Trinidad",
+  "Turks and Caicos Islands": "Turks and Caicos", "United States Virgin Islands": "US Virgin Is.", "British Virgin Islands": "Br. Virgin Is.",
+  "Northern Mariana Islands": "N. Mariana Is.", "British Indian Ocean Territory": "Br. Indian Ocean Terr.",
+  "Australian Indian Ocean Territories": "Indian Ocean Terr.", "Ashmore and Cartier Islands": "Ashmore Is.",
+};
+const fontOf = (w, px, serif) => () => (serif ? `italic 400 ${px}px Spectral, Georgia, serif` : `${w} ${px}px 'Barlow Semi Condensed', sans-serif`);
+const barlow = (w, px) => () => `${w} ${px}px Barlow, sans-serif`;
 export function buildLabelItems(L, projection, areaByA3) {
   const out = [];
   const add = (t, st, lon, lat, mz, xz, extra) => {
@@ -839,31 +857,47 @@ export function buildLabelItems(L, projection, areaByA3) {
     out.push({ t, st, wx: p[0], wy: p[1], mz, xz, lon, lat, ...extra });
   };
   for (const [n, kind, lon, lat, mz] of L.water) {
-    if (kind === "ocean") add(n, "ocean", lon, lat, Math.min(mz, 1), 6, { kind });
+    if (kind === "ocean") add(n, "ocean", lon, lat, 0, 6, { kind });
   }
-  for (const [n, a3, iso, lon, lat, mz] of L.countries) {
-    const tiny = (areaByA3.get(a3) || 0) < 2.5e-5;          // microstates: only when zoomed far in
-    add(n, "country", lon, lat, tiny ? 6.8 : mz - 0.3, tiny ? 10 : 7.2, { kind: "country", iso });
+  // countries by area: the giants on the whole-planet view, the rest as you come closer
+  for (const [n, a3, iso, lon, lat] of L.countries) {
+    const km2 = (areaByA3.get(a3) || 0) * KM2;
+    const [mz, px, ls] = km2 >= 1.5e6 ? [0, 13, 2] : km2 >= 4e5 ? [2.7, 12, 1.6] : km2 >= 1e5 ? [3.4, 11.5, 1.3]
+      : km2 >= 2e4 ? [4.2, 11, 1.2] : km2 >= 2e3 ? [5, 11, 1] : [6.5, 10.5, 1];
+    add(SHORT[n] || n, "country", lon, lat, mz, mz >= 6.5 ? 10 : 7.2,
+      { kind: "country", iso, font: (z) => `600 ${px + (z > 4.5 ? 1 : 0)}px 'Barlow Semi Condensed', sans-serif`, ls, size: px + 1 });
   }
   for (const [n, iso, pop, lon, lat, mz, cap] of L.cities) {
-    if (cap) add(n, "capital", lon, lat, Math.max(1.5, mz - 1.2), 99, { kind: "capital", iso, pop });
+    if (!cap) continue;
+    const big = pop >= 5e6;
+    add(n, "capital", lon, lat, Math.max(big ? 3 : pop >= 1e6 ? 3.6 : 4.3, mz - 1), 99,
+      { kind: "capital", iso, pop, font: barlow(600, big ? 13 : 12), size: big ? 13 : 12 });
   }
-  for (const [n, kind, lon, lat] of L.landmarks) add(n, "landmark", lon, lat, 3.3, 99, { kind });
   for (const [n, kind, lon, lat, mz] of L.water) {
-    if (kind !== "ocean" && kind !== "lake") add(n, "sea", lon, lat, mz - 0.5, 9, { kind });
+    if (kind === "ocean" || kind === "lake") continue;
+    const sea = kind === "sea";
+    add(n, "sea", lon, lat, sea ? Math.max(3, mz + 0.8) : Math.max(4, mz + 1), 9,
+      { kind, font: fontOf(0, sea && mz <= 2 ? 13 : sea ? 12 : 11, true), size: sea ? 12 : 11 });
   }
   const REGION = ["range", "desert", "plateau", "plain", "basin", "tundra", "delta", "peninsula", "valley", "wetland", "isthmus"];
-  for (const [n, kind, lon, lat, mz] of L.physical) if (REGION.includes(kind)) add(n, "region", lon, lat, mz - 0.3, 8, { kind });
-  for (const [n, iso, pop, lon, lat, mz, cap] of L.cities) {
-    if (!cap) add(n, "city", lon, lat, mz - 0.6, 99, { kind: "city", iso, pop });
+  for (const [n, kind, lon, lat, mz] of L.physical) {
+    if (!REGION.includes(kind)) continue;
+    const major = mz <= 2;
+    add(n, "region", lon, lat, Math.max(3, mz + 0.8), 8, { kind, font: fontOf(0, major ? 13 : 11.5, true), ls: major ? 2 : 1, size: major ? 13 : 11.5 });
   }
-  for (const [n, kind, lon, lat, mz] of L.water) if (kind === "lake") add(n, "lake", lon, lat, mz, 99, { kind });
+  for (const [n, iso, pop, lon, lat, mz, cap] of L.cities) {
+    if (cap) continue;
+    const px = pop >= 2e6 ? 12.5 : pop >= 3e5 ? 12 : 11;
+    add(n, "city", lon, lat, Math.max(3.8, mz - 0.2), 99, { kind: "city", iso, pop, font: barlow(400, px), size: px });
+  }
+  for (const [n, kind, lon, lat] of L.landmarks) add(n, "landmark", lon, lat, 5, 99, { kind });
+  for (const [n, kind, lon, lat, mz] of L.water) if (kind === "lake") add(n, "lake", lon, lat, Math.max(3.4, mz + 0.6), 99, { kind });
   for (const [n, kind, lon, lat, mz, elev] of L.physical) {
-    if (kind === "peak") add(elev ? `${n} ${elev.toLocaleString("en-US")}` : n, "peak", lon, lat, mz, 99, { kind, name: n });
+    if (kind === "peak") add(elev ? `${n} ${elev.toLocaleString("en-US")}` : n, "peak", lon, lat, mz + 0.5, 99, { kind, name: n });
   }
   for (const [n, kind, lon, lat, mz] of L.physical) {
-    if (["island", "islands", "cape", "waterfall", "pole"].includes(kind))
-      add(n, kind === "island" || kind === "islands" ? "isle" : "island", lon, lat, mz + 0.5, 99, { kind });
+    if (kind === "island" || kind === "islands") add(n, "isle", lon, lat, Math.max(3.6, mz + 0.8), 99, { kind });
+    else if (["cape", "waterfall", "pole"].includes(kind)) add(n, "island", lon, lat, mz + 1, 99, { kind });
   }
   return out;
 }

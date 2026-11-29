@@ -1,14 +1,14 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129153542";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129153542";
-import * as store from "./store.js?v=20261129153542";
-import * as sync from "./sync.js?v=20261129153542";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129153542";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129153542";
-import { createRelief } from "./relief.js?v=20261129153542";
-import { createLakes, searchLakes } from "./lakes.js?v=20261129153542";
-import { createGlobe } from "./globe.js?v=20261129153542";
+import { createMap } from "./map.js?v=20261129161247";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129161247";
+import * as store from "./store.js?v=20261129161247";
+import * as sync from "./sync.js?v=20261129161247";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129161247";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129161247";
+import { createRelief } from "./relief.js?v=20261129161247";
+import { createLakes, searchLakes } from "./lakes.js?v=20261129161247";
+import { createGlobe } from "./globe.js?v=20261129161247";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

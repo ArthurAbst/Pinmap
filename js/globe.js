@@ -8,8 +8,8 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129153542";
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261129153542";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129161247";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261129161247";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -383,8 +383,8 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
   function placeLabel(grid, z, it, sx, sy, inDisc) {
     const s = STYLE[it.st];
     const t = s.upper ? (it.up ||= it.t.toUpperCase()) : it.t;
-    const font = s.font(z), ls = s.ls || 0;
-    const tw = textW(font, ls, t), th = s.size + 2;
+    const font = (it.font || s.font)(z), ls = it.ls ?? s.ls ?? 0;
+    const tw = textW(font, ls, t), th = (it.size || s.size) + 2;
     if (s.area) {
       const box = [sx - tw / 2, sy - th / 2, tw, th];
       if (!inDisc(box) || !grid.free(box, 2)) return false;
