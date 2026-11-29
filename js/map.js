@@ -9,7 +9,7 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129130939";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129131351";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -707,10 +707,14 @@ export function drawContourLabels(sets, toScreen, { W, H, grid, textW, text, col
       if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
       const t = Math.round(L[q]).toLocaleString("en-US"), w = textW(font, 0, t), h = 10;
       const c = Math.abs(Math.cos(ang)), sn = Math.abs(Math.sin(ang));
-      const bw = w * c + h * sn, bh = w * sn + h * c, box = [mx - bw / 2, my - bh / 2, bw, bh];
+      const ox = 6 * Math.sin(ang), oy = -6 * Math.cos(ang);                   // offset of the text centre
+      const bw = w * c + h * sn, bh = w * sn + h * c, box = [mx + ox - bw / 2, my + oy - bh / 2, bw, bh];
       if (!grid.free(box, 2)) continue;
       grid.add(box); acc.push([mx, my]);
-      ctx.save(); ctx.translate(mx, my); ctx.rotate(ang); text(t, 0, 0, font, color, 0, "center"); ctx.restore();
+      // plain text in the contour colour, no light halo around it
+      ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
+      ctx.font = font; ctx.letterSpacing = "0px"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = color; ctx.fillText(t, 0, -6); ctx.restore();          // just above the line, not on it
       if (acc.length >= 14) return;
     }
   }
