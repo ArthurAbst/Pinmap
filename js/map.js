@@ -9,7 +9,7 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129133438";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129134649";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -137,7 +137,7 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     if (!detail && !detailLoading && ez() >= 3.6) emit("needDetail");
   }
   // relief: contour lines from elevation tiles, cached as Path2D in world units per contour set
-  const contourPaths = new WeakMap(), bandPaths = new WeakMap();
+  const contourPaths = new WeakMap();
   function segPath(arr) {
     const p = new Path2D();
     for (let i = 0; i < arr.length; i += 4) {
@@ -167,22 +167,6 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     const bbox = [Math.max(-180, lo0 - pad), Math.max(-85, la0 - pad), Math.min(180, lo1 + pad), Math.min(85, la1 + pad)];
     const sets = relief.sets({ kmPerPx, lat, bbox });
     reliefView = { sets, bbox, kmPerPx, lat, viewKm: Math.hypot(W, H) * kmPerPx };
-    // elevation tint under the lines (Path2D per band, in world units, cached), lowest band first
-    withTintLayer(g, snap.width, snap.height, (t) => {
-      t.setTransform(sd * T.k, 0, 0, sd * T.k, sd * (T.x + ox), sd * (T.y + oy));
-      const all = [];
-      for (const set of sets) {
-        let B = bandPaths.get(set);
-        if (!B) {
-          B = relief.bands(set).map(({ L, poly }) => { const p = new Path2D(); addPolys(p, poly, (lo, la) => projection([lo, la])); return { L, p }; });
-          bandPaths.set(set, B);
-        }
-        all.push(...B);
-      }
-      all.sort((a, b) => a.L - b.L);
-      for (const { L, p } of all) { t.fillStyle = tintOf(L); t.fill(p); }
-      return all.length > 0;
-    });
     const toScreen = (lon, lat) => { const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null; };
     contourSpots = contourLabelSpots(sets, toScreen, { W, H, textW });
     const screenT = () => g.setTransform(sd, 0, 0, sd, sd * ox, sd * oy);
@@ -754,34 +738,6 @@ export function contourLabelSpots(sets, toScreen, { W, H, textW, max = 12, minDi
     }
   }
   return out;
-}
-// Elevation tint: every band between two contours a touch darker (and warmer) than the one below.
-// Bands are painted opaque into a white layer that is then multiplied over the map, so tile edges
-// don't show. The shade depends only on metres (≈8% darker per 1000 m): same look at any zoom.
-export function tintOf(L) {
-  const f = Math.pow(0.92, L / 1000);
-  return `rgb(${Math.round(255 * Math.pow(f, 0.75))},${Math.round(255 * f)},${Math.round(255 * Math.pow(f, 1.35))})`;
-}
-const tintLayer = document.createElement("canvas"), tintCtx = tintLayer.getContext("2d");
-/** paint(ctx) draws the bands into the layer (device pixels); the layer is then multiplied onto g. */
-export function withTintLayer(g, w, h, paint) {
-  if (tintLayer.width !== w || tintLayer.height !== h) { tintLayer.width = w; tintLayer.height = h; }
-  tintCtx.setTransform(1, 0, 0, 1, 0, 0); tintCtx.fillStyle = "#fff"; tintCtx.fillRect(0, 0, w, h);
-  if (!paint(tintCtx)) return;
-  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "multiply"; g.drawImage(tintLayer, 0, 0); g.restore();
-}
-// add a band's polygons to a path through a projector; polygons with a hidden corner are skipped
-export function addPolys(path, poly, toXY) {
-  for (let i = 0; i < poly.length; ) {
-    const n = poly[i], pts = [];
-    let ok = true;
-    for (let k = 0; k < n; k++) { const p = toXY(poly[i + 1 + 2 * k], poly[i + 2 + 2 * k]); if (!p) { ok = false; break; } pts.push(p); }
-    i += 1 + 2 * n;
-    if (!ok) continue;
-    path.moveTo(pts[0][0], pts[0][1]);
-    for (let k = 1; k < n; k++) path.lineTo(pts[k][0], pts[k][1]);
-    path.closePath();
-  }
 }
 export function drawContourText(ctx, spots, color) {
   ctx.font = CONTOUR_FONT; ctx.letterSpacing = "0px"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
