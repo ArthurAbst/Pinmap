@@ -1,14 +1,14 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129151631";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129151631";
-import * as store from "./store.js?v=20261129151631";
-import * as sync from "./sync.js?v=20261129151631";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129151631";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129151631";
-import { createRelief } from "./relief.js?v=20261129151631";
-import { createLakes, searchLakes } from "./lakes.js?v=20261129151631";
-import { createGlobe } from "./globe.js?v=20261129151631";
+import { createMap } from "./map.js?v=20261129152340";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129152340";
+import * as store from "./store.js?v=20261129152340";
+import * as sync from "./sync.js?v=20261129152340";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129152340";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129152340";
+import { createRelief } from "./relief.js?v=20261129152340";
+import { createLakes, searchLakes } from "./lakes.js?v=20261129152340";
+import { createGlobe } from "./globe.js?v=20261129152340";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -57,7 +57,7 @@ const mode = (() => { try { return localStorage.getItem(MODE_KEY) === "flat" ? "
   map.on("pin", onPinClick);
   map.on("cluster", openCluster);
   map.on("hover", onHover);
-  map.on("move", () => { positionPopover(); positionPeek(); });
+  map.on("move", () => { positionPopover(); positionPeek(); placeCluster(); });
   map.on("needDetail", loadDetail);
   // towns and villages on the map: the same list search uses, loaded the first time you zoom in
   let townsAsked = false;
@@ -191,36 +191,77 @@ function onHover(h) {
   tip.style.left = h.x + 14 + "px"; tip.style.top = h.y + 10 + "px"; tip.hidden = false;
 }
 
-// ---------------- several pins in one spot: choose from a list ----------------
+// ---------------- several pins in one spot: a column of previews, scrolled up and down ----------------
 let clusterAt = null;
 async function openCluster({ x, y, list }) {
   closeResults(); onlySheet("clist"); hidePeek(); closePopover(); $("#tip").hidden = true;
+  closeCluster();
   const places = list.map((p) => state.places.get(p.id)).filter(Boolean);
   if (!places.length) return;
-  clusterAt = { places };
+  const me = (clusterAt = { places, urls: [], photos: new Map(),
+    lon: places.reduce((a, p) => a + p.lon, 0) / places.length, lat: places.reduce((a, p) => a + p.lat, 0) / places.length });
   $("#clTitle").textContent = `${places.length} places here`;
-  const counts = await Promise.all(places.map((p) => store.photosOf(p.id).then((ph) => ph.length).catch(() => 0)));
-  $("#clRows").innerHTML = places.map((p, i) => `<button class="res" type="button" data-id="${p.id}"><span class="ic" style="color:var(--pin-visited)">●</span><span><b>${esc(p.name)}</b><small>${esc([p.country, counts[i] ? plural(counts[i], "photo") : ""].filter(Boolean).join(" · "))}</small></span></button>`).join("");
+  const inWiz = wizOpen();
+  $("#clRows").innerHTML = places.map((p) => `<section class="mp-card" data-id="${p.id}">
+      <div class="mp-strip" hidden></div>
+      <div class="pk-body">
+        <div class="pk-head"><b>${esc(p.name)}</b></div>
+        <p class="meta">${esc([p.visits?.map(fmtVisit).slice(0, 2).join(", "), p.country].filter(Boolean).join(" · "))}</p>
+        ${p.notes?.trim() ? `<p class="pk-notes">${esc(p.notes.trim())}</p>` : ""}
+        <div class="pk-foot"><span class="saved" data-count></span><button class="btn small" type="button" data-open>${inWiz ? "Add the photos here" : "Open place"}</button></div>
+      </div></section>`).join("");
   const box = $("#clist");
-  box.hidden = false;
-  if (!isPhone()) {
-    const w = box.offsetWidth, h = box.offsetHeight;
-    let left = x + 24, top = y - h / 2;
-    if (left + w > innerWidth - 12) left = x - w - 24;
-    box.style.left = Math.max(12, left) + "px"; box.style.top = Math.max(70, Math.min(innerHeight - h - 12, top)) + "px";
+  box.hidden = false; $("#clRows").scrollTop = 0;
+  placeCluster();
+  // photos, trip by trip like the single preview; thumbnails are enough at this size
+  for (const p of places) {
+    const order = new Map((p.visits || []).map((v, i) => [v.id, i]));
+    const rank = (ph) => { const t = tripOf(p, ph); return t ? order.get(t) : 1e9; };
+    const photos = (await store.photosOf(p.id)).sort((a, b) => rank(a) - rank(b) || (a.takenAt || a.addedAt) - (b.takenAt || b.addedAt));
+    if (clusterAt !== me) return;
+    me.photos.set(p.id, photos);
+    const card = $(`#clRows [data-id="${p.id}"]`);
+    card.querySelector("[data-count]").textContent = photos.length ? plural(photos.length, "photo") : "No photos yet";
+    if (!photos.length) continue;
+    const strip = card.querySelector(".mp-strip");
+    strip.innerHTML = photos.map((_, i) => `<button type="button" data-ph="${i}" aria-label="Open photo ${i + 1}"><img alt=""></button>`).join("");
+    strip.hidden = false;
+    photos.forEach(async (ph, i) => {
+      const u = await photoURL(ph, ph.thumb ? "thumb" : "blob");
+      if (!u) return;
+      if (clusterAt !== me) return URL.revokeObjectURL(u);
+      me.urls.push(u);
+      const img = strip.querySelector(`[data-ph="${i}"] img`); if (img) img.src = u;
+    });
+    placeCluster();
   }
 }
-function closeCluster() { $("#clist").hidden = true; clusterAt = null; }
+function placeCluster() {
+  const box = $("#clist"), c = clusterAt;
+  if (!c || box.hidden || isPhone()) return;
+  const [x, y] = map.screenOf(c.lon, c.lat), w = box.offsetWidth, h = box.offsetHeight;
+  let left = x + 24, top = y - h / 2;
+  if (left + w > innerWidth - 12) left = x - w - 24;
+  box.style.left = Math.max(12, left) + "px"; box.style.top = Math.max(70, Math.min(innerHeight - h - 12, top)) + "px";
+}
+function closeCluster() {
+  $("#clist").hidden = true;
+  clusterAt?.urls.forEach((u) => URL.revokeObjectURL(u));
+  clusterAt = null; $("#clRows").innerHTML = "";
+}
 $("#clRows").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-id]"); if (!b) return;
-  closeCluster(); onPinClick(b.dataset.id);
+  const card = e.target.closest("[data-id]"); if (!card) return;
+  const id = card.dataset.id, ph = e.target.closest("[data-ph]");
+  if (ph) return openLightbox(clusterAt?.photos.get(id) || [], +ph.dataset.ph, id);
+  if (!e.target.closest("[data-open]") && !e.target.closest(".pk-head")) return;
+  closeCluster();
+  if (wizOpen()) wizChoose({ placeId: id }); else openCard(id);
 });
 $("#clClose").addEventListener("click", closeCluster);
 $("#clZoom").addEventListener("click", () => {
-  const ps = clusterAt?.places; if (!ps) return;
+  const c = clusterAt; if (!c) return;
   closeCluster();
-  const lon = ps.reduce((a, p) => a + p.lon, 0) / ps.length, lat = ps.reduce((a, p) => a + p.lat, 0) / ps.length;
-  map.flyTo(lon, lat, map.zoomLevel() + 2.5);
+  map.flyTo(c.lon, c.lat, map.zoomLevel() + 2.5);
 });
 
 // ---------------- new pin popover ----------------
