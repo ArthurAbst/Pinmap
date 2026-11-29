@@ -9,7 +9,7 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129131351";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129132045";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -148,8 +148,9 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
   }
   let reliefView = null;
   const atlasPeaks = items.filter((it) => it.st === "peak").map((it) => ({ name: it.name || it.t, lon: it.lon, lat: it.lat }));
-  function drawContours(g, z, px, ox, oy, SW, SH) {
-    reliefView = null;
+  let contourSpots = [];
+  function drawContours(g, z, px, ox, oy, SW, SH, sd) {
+    reliefView = null; contourSpots = [];
     if (!relief || z < RELIEF_MIN_ZOOM) return;
     let lo0 = 180, lo1 = -180, la0 = 90, la1 = -90;
     for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
@@ -166,7 +167,12 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     const bbox = [Math.max(-180, lo0 - pad), Math.max(-85, la0 - pad), Math.min(180, lo1 + pad), Math.min(85, la1 + pad)];
     const sets = relief.sets({ kmPerPx, lat, bbox });
     reliefView = { sets, bbox, kmPerPx, lat, viewKm: Math.hypot(W, H) * kmPerPx };
+    const toScreen = (lon, lat) => { const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null; };
+    contourSpots = contourLabelSpots(sets, toScreen, { W, H, textW });
+    const screenT = () => g.setTransform(sd, 0, 0, sd, sd * ox, sd * oy);
+    const worldT = () => g.setTransform(sd * T.k, 0, 0, sd * T.k, sd * (T.x + ox), sd * (T.y + oy));
     g.save();
+    if (contourSpots.length) { screenT(); gapClip(g, contourSpots, -ox - 50, -oy - 50, W + ox + 50, H + oy + 50); worldT(); }
     g.strokeStyle = C.contour; g.lineCap = "round"; g.lineJoin = "round";
     for (const set of sets) {
       let P = contourPaths.get(set);
@@ -175,6 +181,7 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
       g.globalAlpha = 0.85; g.lineWidth = 0.95 * px; g.stroke(P.major);
     }
     g.restore();
+    g.save(); screenT(); drawContourText(g, contourSpots, C["contour-label"]); g.restore();
   }
   function snapTooFar() {
     const s = T.k / S.k;
@@ -208,7 +215,7 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     g.fillStyle = C.land; fill(L.land);
     g.fillStyle = C.visited;
     for (const a3 of visited) { const cs = L.byA3.get(a3); if (cs) fill(cs); }
-    drawContours(g, z, px, ox, oy, SW, SH);
+    drawContours(g, z, px, ox, oy, SW, SH, sd);
 
     if (z >= 3.4) {
       g.strokeStyle = C.admin1; g.lineWidth = 0.7 * px; g.setLineDash([3 * px, 2 * px]);
@@ -267,6 +274,7 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
 
   function drawLabels(grid, z, ox, oy) {
     placed = [];
+    for (const sp of contourSpots) grid.add(sp.box);          // other labels keep clear of contour heights
     const all = userLabels.length ? userLabels.concat(items) : items;
     for (const it of all) {
       if (z < it.mz || z > it.xz) continue;
@@ -287,9 +295,6 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
         placeLabel(grid, z, it, T.k * it.wx + T.x, T.k * it.wy + T.y);
       }
     }
-    if (reliefView) drawContourLabels(reliefView.sets, (lon, lat) => {
-      const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
-    }, { W, H, grid, textW, text, color: C["contour-label"], ctx: G });
   }
   function placeLabel(grid, z, it, sx, sy) {
     const s = STYLE[it.st];
@@ -692,32 +697,66 @@ export function placePeaks(list, z, toScreen, place, W, H) {
     if (place(it, p[0], p[1])) done.push(p);
   }
 }
-// contour heights written along the bolder lines, a few per screen, upright
-export function drawContourLabels(sets, toScreen, { W, H, grid, textW, text, color, ctx }) {
-  const font = "400 9.5px Barlow, sans-serif", acc = [];
-  for (const set of sets) {
-    const a = set.major, L = set.majorL;
-    for (let q = 0; q < L.length; q += 19) {
-      const i = q * 4, p = toScreen(a[i], a[i + 1]), r = toScreen(a[i + 2], a[i + 3]);
-      if (!p || !r) continue;
-      const mx = (p[0] + r[0]) / 2, my = (p[1] + r[1]) / 2;
-      if (mx < 30 || my < 70 || mx > W - 30 || my > H - 30) continue;
-      if (acc.some(([ax, ay]) => Math.hypot(ax - mx, ay - my) < 170)) continue;
-      let ang = Math.atan2(r[1] - p[1], r[0] - p[0]);
-      if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
-      const t = Math.round(L[q]).toLocaleString("en-US"), w = textW(font, 0, t), h = 10;
-      const c = Math.abs(Math.cos(ang)), sn = Math.abs(Math.sin(ang));
-      const ox = 6 * Math.sin(ang), oy = -6 * Math.cos(ang);                   // offset of the text centre
-      const bw = w * c + h * sn, bh = w * sn + h * c, box = [mx + ox - bw / 2, my + oy - bh / 2, bw, bh];
-      if (!grid.free(box, 2)) continue;
-      grid.add(box); acc.push([mx, my]);
-      // plain text in the contour colour, no light halo around it
-      ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
-      ctx.font = font; ctx.letterSpacing = "0px"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillStyle = color; ctx.fillText(t, 0, -6); ctx.restore();          // just above the line, not on it
-      if (acc.length >= 14) return;
+// Contour heights sit ON the bolder lines (the line is broken under the number), and only where
+// the line runs straight for the whole length of the number. A few per screen, upright.
+export const CONTOUR_FONT = "400 10px Barlow, sans-serif";
+export function contourLabelSpots(sets, toScreen, { W, H, textW, max = 12, minDist = 190 }) {
+  const out = [];
+  for (const set of sets) for (const ch of set.chains || []) {
+    if (out.length >= max) return out;
+    const t = Math.round(ch.L).toLocaleString("en-US"), w = textW(CONTOUR_FONT, 0, t), need = w + 14;
+    // screen points of the line, in runs without hidden points
+    let run = [];
+    const runs = [run];
+    for (let i = 0; i < ch.pts.length; i += 2) {
+      const p = toScreen(ch.pts[i], ch.pts[i + 1]);
+      if (p) run.push(p); else if (run.length) runs.push((run = []));
+    }
+    for (const r of runs) {
+      let len = 0;
+      for (let i = 1; i < r.length; i++) len += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]);
+      if (len < need) continue;
+      // slide a window of the label's length along the line; take the first straight one
+      for (let i = 0, j = 0, acc = 0; i < r.length - 1; i++) {
+        if (j < i) { j = i; acc = 0; }
+        while (j < r.length - 1 && acc < need) { acc += Math.hypot(r[j + 1][0] - r[j][0], r[j + 1][1] - r[j][1]); j++; }
+        if (acc < need) break;
+        const a = r[i], b = r[j], cl = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        let straight = cl > need * 0.94;
+        for (let k = i + 1; k < j && straight; k++)
+          straight = Math.abs((b[0] - a[0]) * (a[1] - r[k][1]) - (a[0] - r[k][0]) * (b[1] - a[1])) / cl < 1.1;
+        acc -= Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]);
+        if (!straight) continue;
+        const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+        if (x < 30 || y < 70 || x > W - 30 || y > H - 30) continue;
+        if (out.some((o) => Math.hypot(o.x - x, o.y - y) < minDist)) continue;
+        let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
+        const c = Math.abs(Math.cos(ang)), sn = Math.abs(Math.sin(ang)), h = 11;
+        out.push({ x, y, ang, t, w, box: [x - (w * c + h * sn) / 2, y - (w * sn + h * c) / 2, w * c + h * sn, w * sn + h * c] });
+        break;                                                  // one label per line run
+      }
+      if (out.length >= max) return out;
     }
   }
+  return out;
+}
+// clip path that leaves a gap in the contour lines under each label (evenodd with the whole canvas)
+export function gapClip(ctx, spots, x0, y0, x1, y1) {
+  const p = new Path2D();
+  p.rect(x0, y0, x1 - x0, y1 - y0);
+  for (const s of spots) {
+    const c = Math.cos(s.ang), sn = Math.sin(s.ang), hw = s.w / 2 + 3, hh = 6;
+    const pt = (u, v) => [s.x + u * c - v * sn, s.y + u * sn + v * c];
+    const q = [pt(-hw, -hh), pt(hw, -hh), pt(hw, hh), pt(-hw, hh)];
+    p.moveTo(...q[0]); p.lineTo(...q[1]); p.lineTo(...q[2]); p.lineTo(...q[3]); p.closePath();
+  }
+  ctx.clip(p, "evenodd");
+}
+export function drawContourText(ctx, spots, color) {
+  ctx.font = CONTOUR_FONT; ctx.letterSpacing = "0px"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = color;
+  for (const s of spots) { ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.ang); ctx.fillText(s.t, 0, 0.5); ctx.restore(); }
 }
 
 // ---- towns and villages (GeoNames, population ≥ 1000) — shown only when zoomed in, from a grid index ----

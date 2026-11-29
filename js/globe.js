@@ -8,7 +8,7 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, drawContourLabels, placePeaks } from "./map.js?v=20261129131351";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, gapClip, drawContourText } from "./map.js?v=20261129132045";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -270,8 +270,9 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
   // relief: contour lines from elevation tiles (only the bolder ones while spinning)
   let reliefView = null;
   const atlasPeaks = items.filter((it) => it.st === "peak").map((it) => ({ name: it.name || it.t, lon: it.lon, lat: it.lat }));
+  let contourSpots = [];
   function drawContours(z) {
-    reliefView = null;
+    reliefView = null; contourSpots = [];
     if (!relief || z < RELIEF_MIN_ZOOM) return;
     front();
     const clon = -rot[0], clat = -rot[1];
@@ -282,7 +283,9 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     const sets = relief.sets(view);
     reliefView = { ...view, sets, viewKm: Math.hypot(W, H) * view.kmPerPx };
     if (!sets.length) return;
+    contourSpots = interacting ? [] : contourLabelSpots(sets, (lon, lat) => sxy(lon, lat, 0.02), { W, H, textW });
     ctx.save();
+    if (contourSpots.length) gapClip(ctx, contourSpots, -50, -50, W + 50, H + 50);
     ctx.strokeStyle = C.contour; ctx.lineCap = "round"; ctx.lineJoin = "round";
     for (const [kind, alpha, width] of interacting ? [["major", 0.85, 0.95]] : [["minor", 0.45, 0.6], ["major", 0.85, 0.95]]) {
       ctx.beginPath();
@@ -296,9 +299,11 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
       ctx.globalAlpha = alpha; ctx.lineWidth = width; ctx.stroke();
     }
     ctx.restore();
+    drawContourText(ctx, contourSpots, C["contour-label"]);
   }
   function drawLabels(grid, z) {
     placed = [];
+    for (const sp of contourSpots) grid.add(sp.box);          // other labels keep clear of contour heights
     // when the planet's edge is on screen, keep every label inside the disc
     const edge = R < Math.hypot(W, H) / 2, cx = W / 2, cy = H / 2, r2 = (R - 2) ** 2;
     const inDisc = ([x, y, w, h]) => !edge || [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]
@@ -329,7 +334,6 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
         if (placeLabel(grid, z, it, p[0], p[1], inDisc) && ++n >= budget) return;
       }
     }
-    if (reliefView && !interacting) drawContourLabels(reliefView.sets, (lon, lat) => sxy(lon, lat, 0.02), { W, H, grid, textW, text, color: C["contour-label"], ctx });
   }
   function placeLabel(grid, z, it, sx, sy, inDisc) {
     const s = STYLE[it.st];

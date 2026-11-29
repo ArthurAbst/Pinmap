@@ -213,9 +213,40 @@ export function createRelief(onUpdate) {
         if (isMajor) for (let q = n0; q < major.length; q += 4) majorL.push(L);
       }
     }
-    s = { minor: new Float32Array(minor), major: new Float32Array(major), majorL: new Float32Array(majorL), step };
+    s = { minor: new Float32Array(minor), major: new Float32Array(major), majorL: new Float32Array(majorL), step, chains: chain(major, majorL) };
     t.sets.set(key, s);
     return s;
+  }
+
+  // Join the bolder lines' segments into polylines (cells share exact edge points), for label placement.
+  function chain(seg, lev) {
+    const n = seg.length / 4, key = (x, y) => x.toFixed(7) + "," + y.toFixed(7), ends = new Map();
+    for (let s = 0; s < n; s++) for (let e = 0; e < 2; e++) {
+      const k = key(seg[4 * s + 2 * e], seg[4 * s + 2 * e + 1]);
+      let l = ends.get(k); if (!l) ends.set(k, (l = [])); l.push(s * 2 + e);
+    }
+    const used = new Uint8Array(n), out = [];
+    for (let s = 0; s < n; s++) {
+      if (used[s]) continue;
+      used[s] = 1;
+      const fwd = [seg[4 * s + 2], seg[4 * s + 3]], back = [seg[4 * s], seg[4 * s + 1]];
+      for (const [dir, arr] of [[1, fwd], [0, back]]) {
+        let cur = s, ce = dir;
+        for (;;) {
+          const l = ends.get(key(seg[4 * cur + 2 * ce], seg[4 * cur + 2 * ce + 1])) || [];
+          const nx = l.find((v) => !used[v >> 1] && lev[v >> 1] === lev[s]);
+          if (nx === undefined) break;
+          const si = nx >> 1, oe = 1 - (nx & 1);
+          used[si] = 1; arr.push(seg[4 * si + 2 * oe], seg[4 * si + 2 * oe + 1]);
+          cur = si; ce = oe;
+        }
+      }
+      const pts = [];
+      for (let i = back.length - 2; i >= 0; i -= 2) pts.push(back[i], back[i + 1]);
+      pts.push(...fwd);
+      if (pts.length >= 8) out.push({ L: lev[s], pts: new Float32Array(pts) });
+    }
+    return out;
   }
 
   // Contour interval for the view: lines a few px apart even on steep slopes, rounded to a nice step.
