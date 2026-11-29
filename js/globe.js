@@ -8,8 +8,8 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { LAKES_MID_Z, smoothRing } from "./lakes.js?v=20261129144944";
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText } from "./map.js?v=20261129144944";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129150159";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261129150159";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -308,6 +308,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
   // relief: contour lines from elevation tiles (only the bolder ones while spinning)
   let reliefView = null;
   const atlasPeaks = items.filter((it) => it.st === "peak").map((it) => ({ name: it.name || it.t, lon: it.lon, lat: it.lat }));
+  const atlasLakes = new Set(items.filter((it) => it.st === "lake").map((it) => it.t.toLowerCase()));
   let contourSpots = [];
   function drawContours(z) {
     reliefView = null; contourSpots = [];
@@ -358,6 +359,12 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     }
     if (reliefView && !interacting) placePeaks(reliefPeakItems(relief.peaks(reliefView), atlasPeaks), z,
       (lon, lat) => sxy(lon, lat, 0.06), (it, sx, sy) => placeLabel(grid, z, it, sx, sy, inDisc), W, H);
+    if (lakes && z >= LAKES_NAME_Z && !interacting) {
+      const clon = -rot[0], clat = -rot[1], a = Math.asin(Math.min(1, Math.hypot(W, H) / 2 / R)) / RAD + 0.1;
+      const wl = Math.min(180, a / Math.cos(Math.min(89, Math.abs(clat) + a) * RAD));
+      placeLakeNames(lakes, { bbox: [clon - wl, clat - a, clon + wl, clat + a], z }, z, (lon, lat) => sxy(lon, lat, 0.02),
+        (it, sx, sy) => placeLabel(grid, z, it, sx, sy, inDisc), textW, atlasLakes);
+    }
     // towns last, biggest first, so they never push out cities or sights
     if (towns && z >= 6.2) {
       const clon = -rot[0], clat = -rot[1];

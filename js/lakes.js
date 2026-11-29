@@ -3,7 +3,7 @@
 // zoomed in. Natural Earth's big lakes are drawn by the map as before; these come on top.
 
 const BASE = "data/lakes/";
-export const LAKES_MID_Z = 5, LAKES_DETAIL_Z = 7.5;
+export const LAKES_MID_Z = 5, LAKES_DETAIL_Z = 7.5, LAKES_NAME_Z = 10;
 
 export function createLakes(onUpdate) {
   let index = null, asked = false, active = 0, notify = 0;
@@ -98,7 +98,61 @@ export function createLakes(onUpdate) {
     pump();
     return out;
   }
-  return { visible, hits };
+  // ---- lake names (OpenStreetMap via Photon), asked for only when zoomed far in and the view settles
+  const named = new Map(), nq = { key: "", timer: 0, ctrl: null };
+  function askNames(lon, lat, km) {
+    const r = Math.max(1, Math.min(15, km)), g = r / 111;
+    const key = `${Math.round(lon / g)}|${Math.round(lat / g)}|${Math.round(Math.log2(r))}`;
+    if (key === nq.key) return;
+    nq.key = key; clearTimeout(nq.timer);
+    nq.timer = setTimeout(async () => {
+      nq.ctrl?.abort(); const c = (nq.ctrl = new AbortController()), to = setTimeout(() => c.abort(), 8000);
+      try {
+        const qs = new URLSearchParams({ lat: lat.toFixed(4), lon: lon.toFixed(4), radius: r.toFixed(1), limit: "40", lang: "en" });
+        for (const t of ["natural:water", "landuse:reservoir"]) qs.append("osm_tag", t);
+        const res = await fetch("https://photon.komoot.io/reverse?" + qs, { signal: c.signal });
+        if (!res.ok) throw new Error(res.status);
+        for (const f of (await res.json()).features || []) {
+          const [x, y] = f.geometry?.coordinates || [], name = f.properties?.name;
+          if (!name || x == null || !/[A-Za-z]/.test(name)) continue;
+          named.set(`${name}|${x.toFixed(3)}|${y.toFixed(3)}`, { name, lon: x, lat: y });
+        }
+        if (named.size > 500) for (const k of [...named.keys()].slice(0, named.size - 500)) named.delete(k);
+        onUpdate();
+      } catch { if (nq.key === key) nq.key = ""; }
+      finally { clearTimeout(to); }
+    }, 450);
+  }
+  /** Named lakes in the view (only at LAKES_NAME_Z and closer). */
+  function names({ bbox, z }) {
+    if (z < LAKES_NAME_Z) return [];
+    askNames((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2, ((bbox[3] - bbox[1]) * 111) / 2 * 1.2);
+    const out = [];
+    for (const n of named.values()) if (hits([n.lon, n.lat, n.lon, n.lat], bbox)) out.push(n);
+    return out;
+  }
+  // the loaded lake shape a named point belongs to (inside it, or right next to it), or null
+  function inside(r, x, y) {
+    let c = false;
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2)
+      if ((r[i + 1] > y) !== (r[j + 1] > y) && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c;
+    return c;
+  }
+  function findLake(lon, lat) {
+    let best = null, near = null, nd = 0.004;
+    for (const c of cells.values()) {
+      if (c.state !== "ok" || c.k[0] !== "d") continue;
+      for (const p of c.polys) {
+        const b = p.b;
+        if (lon < b[0] - nd || lon > b[2] + nd || lat < b[1] - nd || lat > b[3] + nd) continue;
+        if (lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3] && inside(p.rings[0], lon, lat)) {
+          if (!best || (b[2] - b[0]) * (b[3] - b[1]) < (best.b[2] - best.b[0]) * (best.b[3] - best.b[1])) best = p;
+        } else if (!near) near = p;
+      }
+    }
+    return best || near;
+  }
+  return { visible, hits, names, findLake };
 }
 
 // Add a ring to a path as a smooth closed curve: the source shores are simplified and angular,
@@ -115,4 +169,18 @@ export function smoothRing(P, r, xy) {
     b = c;
   }
   P.closePath();
+}
+
+// Lakes and reservoirs by name (OpenStreetMap via Photon), nearest to (lon, lat) first.
+export async function searchLakes(q, lon, lat, signal) {
+  const qs = new URLSearchParams({ q, limit: "6", lang: "en", lat: lat.toFixed(3), lon: lon.toFixed(3) });
+  for (const t of ["natural:water", "landuse:reservoir"]) qs.append("osm_tag", t);
+  const res = await fetch("https://photon.komoot.io/api/?" + qs, { signal });
+  if (!res.ok) throw new Error(res.status);
+  return ((await res.json()).features || []).filter((f) => f.properties?.name && f.geometry?.coordinates).map((f) => ({
+    name: f.properties.name, kind: f.properties.osm_value === "reservoir" || f.properties.water === "reservoir" ? "reservoir" : "lake",
+    lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
+    country: f.properties.country || "", sub: [f.properties.state, f.properties.country].filter(Boolean).join(", "), source: "osm",
+    zoom: LAKES_NAME_Z + 0.6,                                    // close enough for its name to show
+  }));
 }

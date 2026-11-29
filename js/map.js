@@ -9,8 +9,8 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129144944";
-import { LAKES_MID_Z, smoothRing } from "./lakes.js?v=20261129144944";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129150159";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129150159";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -178,6 +178,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
   }
   let reliefView = null;
   const atlasPeaks = items.filter((it) => it.st === "peak").map((it) => ({ name: it.name || it.t, lon: it.lon, lat: it.lat }));
+  const atlasLakes = new Set(items.filter((it) => it.st === "lake").map((it) => it.t.toLowerCase()));
   let contourSpots = [];
   function drawContours(g, z, px, ox, oy, SW, SH, sd) {
     reliefView = null; contourSpots = [];
@@ -314,6 +315,12 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     if (reliefView) placePeaks(reliefPeakItems(relief.peaks(reliefView), atlasPeaks), z, (lon, lat) => {
       const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
     }, (it, sx, sy) => placeLabel(grid, z, it, sx, sy), W, H);
+    if (lakes && z >= LAKES_NAME_Z) {
+      const bbox = viewLonLat(ox, oy, W + 2 * ox, H + 2 * oy);
+      if (bbox) placeLakeNames(lakes, { bbox, z }, z, (lon, lat) => {
+        const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
+      }, (it, sx, sy) => placeLabel(grid, z, it, sx, sy), textW, atlasLakes);
+    }
     // towns last, biggest first, so they never push out cities or sights
     if (towns && z >= 6.2) {
       const x0 = (-ox - 100 - T.x) / T.k, x1 = (W + ox + 100 - T.x) / T.k;
@@ -714,6 +721,21 @@ export function reliefPeakItems(list, atlasPeaks) {
     if (t) out.push({ t, st: "peak", kind: "peak", name: p.name || "Summit " + ele, lon: p.lon, lat: p.lat, h: (p.h || 0) + (p.name ? 150 : 0) });
   }
   return out.sort((a, b) => b.h - a.h);
+}
+// Lake names: only when the lake on screen is wider than its name (and tall enough), never for the
+// lakes the atlas already names.
+export function placeLakeNames(lakes, view, z, toScreen, place, textW, atlasLakes) {
+  if (!lakes) return;
+  for (const n of lakes.names(view)) {
+    if (atlasLakes.has(n.name.toLowerCase())) continue;
+    const lk = lakes.findLake(n.lon, n.lat);
+    if (!lk) continue;
+    const a = toScreen(lk.b[0], lk.b[3]), b = toScreen(lk.b[2], lk.b[1]), p = toScreen(n.lon, n.lat);
+    if (!a || !b || !p) continue;
+    const w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]);
+    if (w < textW(STYLE.lake.font(z), 0, n.name) * 0.8 || h < 12) continue;
+    place({ t: n.name, st: "lake", kind: "lake", name: n.name, lon: n.lon, lat: n.lat }, p[0], p[1]);
+  }
 }
 // Peaks appear gradually: only a few of the highest when zoomed out, more as you zoom in,
 // and never closer than ~130 px to each other.

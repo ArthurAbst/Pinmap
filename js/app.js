@@ -1,14 +1,14 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129144944";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129144944";
-import * as store from "./store.js?v=20261129144944";
-import * as sync from "./sync.js?v=20261129144944";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129144944";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129144944";
-import { createRelief } from "./relief.js?v=20261129144944";
-import { createLakes } from "./lakes.js?v=20261129144944";
-import { createGlobe } from "./globe.js?v=20261129144944";
+import { createMap } from "./map.js?v=20261129150159";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129150159";
+import * as store from "./store.js?v=20261129150159";
+import * as sync from "./sync.js?v=20261129150159";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129150159";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129150159";
+import { createRelief } from "./relief.js?v=20261129150159";
+import { createLakes, searchLakes } from "./lakes.js?v=20261129150159";
+import { createGlobe } from "./globe.js?v=20261129150159";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1439,8 +1439,30 @@ async function runSearch() {
   state.results = search.search(text, mine);
   state.online = null; state.sel = -1;
   renderResults(text);
+  findLakes(text);
 }
-const ICON = { country: "▦", capital: "★", city: "●", town: "•", ocean: "≈", sea: "≈", lake: "≈", bay: "≈", gulf: "≈", peak: "▲", mountain: "▲", volcano: "▲", range: "⋀", waterfall: "⌇", island: "◌", islands: "◌", desert: "∴", canyon: "⋁", park: "♣", forest: "♣", glacier: "❄", peninsula: "◗", isthmus: "◗",
+// Lakes and reservoirs from OpenStreetMap join the list a moment later (nearest to the map view first);
+// our own atlas has only the big ones.
+let lakeCtrl = null, lakeTimer = 0;
+function findLakes(text) {
+  clearTimeout(lakeTimer); lakeCtrl?.abort();
+  if (text.length < 3 || navigator.onLine === false) return;
+  lakeTimer = setTimeout(async () => {
+    const c = (lakeCtrl = new AbortController()), to = setTimeout(() => c.abort(), 6000);
+    try {
+      const v = map.getView() || { lon: 0, lat: 0 };
+      const found = await searchLakes(text, v.lon, v.lat, c.signal);
+      if (q.value.trim() !== text || $("#results").hidden) return;
+      const have = new Set(state.results.map((r) => norm(r.name)));
+      const add = found.filter((f) => !have.has(norm(f.name)));
+      if (!add.length) return;
+      state.results = [...state.results, ...add];
+      renderResults(text);
+    } catch { /* offline or busy: the local results stand */ }
+    finally { clearTimeout(to); }
+  }, 350);
+}
+const ICON = { country: "▦", capital: "★", city: "●", town: "•", ocean: "≈", sea: "≈", lake: "≈", reservoir: "≈", bay: "≈", gulf: "≈", peak: "▲", mountain: "▲", volcano: "▲", range: "⋀", waterfall: "⌇", island: "◌", islands: "◌", desert: "∴", canyon: "⋁", park: "♣", forest: "♣", glacier: "❄", peninsula: "◗", isthmus: "◗",
   village: "•", district: "•", beach: "◠", "nature park": "♣", sight: "✦", viewpoint: "◉", museum: "▣", castle: "♜", fort: "♜",
   ruins: "♜", monument: "✦", monastery: "✝", temple: "✦", cave: "◖", cape: "◣", "hot spring": "≈", spring: "≈", lagoon: "≈", "theme park": "✦", zoo: "✦" };
 function renderResults(text) {
@@ -1488,7 +1510,7 @@ $("#results").addEventListener("click", async (e) => {
   }
   closeCard();
   map.setTarget([it.lon, it.lat]);
-  await map.flyTo(it.lon, it.lat, zoomFor(it.kind, it.sight));
+  await map.flyTo(it.lon, it.lat, it.zoom ?? zoomFor(it.kind, it.sight));
   const country = map.countryAt(it.lon, it.lat);
   openPopover({ name: it.name, kind: it.kind, lon: it.lon, lat: it.lat, country, countryName: it.country, source: it.source || "atlas" });
 });
