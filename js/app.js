@@ -1,12 +1,12 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261128211553";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261128211553";
-import * as store from "./store.js?v=20261128211553";
-import * as sync from "./sync.js?v=20261128211553";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261128211553";
-import { waters, heights, OCEANS } from "./stats.js?v=20261128211553";
-import { createGlobe } from "./globe.js?v=20261128211553";
+import { createMap } from "./map.js?v=20261129120917";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129120917";
+import * as store from "./store.js?v=20261129120917";
+import * as sync from "./sync.js?v=20261129120917";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129120917";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129120917";
+import { createGlobe } from "./globe.js?v=20261129120917";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -54,6 +54,14 @@ const mode = (() => { try { return localStorage.getItem(MODE_KEY) === "flat" ? "
   map.on("hover", onHover);
   map.on("move", () => { positionPopover(); positionPeek(); });
   map.on("needDetail", loadDetail);
+  // towns and villages on the map: the same list search uses, loaded the first time you zoom in
+  let townsAsked = false;
+  const wantTowns = () => {
+    if (townsAsked || map.zoomLevel() < 5) return;
+    townsAsked = true;
+    search.loadGazetteer("data/gazetteer.json").then((rows) => rows && map.setTowns(rows, labels.cities));
+  };
+  map.on("moveend", wantTowns); wantTowns();
   setTimeout(loadDetail, 2500);
 })().catch((e) => { console.error(e); toast("Could not load map data: " + e.message, 8000); });
 

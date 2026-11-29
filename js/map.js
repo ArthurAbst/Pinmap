@@ -36,6 +36,7 @@ export function createMap(canvas, { world50, labels, initialView }) {
   for (const f of countries) areaByA3.set(f.properties.a3, (areaByA3.get(f.properties.a3) || 0) + d3.geoArea(f));
   const items = buildLabelItems(labels, projection, areaByA3);
   let userLabels = [];   // places with status "label"
+  let towns = null;      // PointIndex of town labels, once the gazetteer has loaded
   let pins = [];         // {id,status,name,wx,wy}
   let visited = new Set();
   let target = null;     // [wx,wy] of a search result marker
@@ -173,7 +174,7 @@ export function createMap(canvas, { world50, labels, initialView }) {
     g.strokeStyle = C.river; g.lineCap = "round"; g.lineJoin = "round";
     for (const [r, chunks] of L.rivers) {
       if (r > z * 1.6 + 1) continue;
-      g.lineWidth = (r <= 2 ? 1.1 : 0.7) * px; stroke(chunks);
+      g.lineWidth = (r <= 2 ? 1.1 : r >= 10 ? 0.55 : 0.7) * px; stroke(chunks);
     }
     g.fillStyle = C.water; fill(L.lakes);
     g.strokeStyle = C.coast; g.lineWidth = 0.6 * px; stroke(L.lakes);
@@ -228,31 +229,44 @@ export function createMap(canvas, { world50, labels, initialView }) {
       if (z < it.mz || z > it.xz) continue;
       const sx = T.k * it.wx + T.x, sy = T.k * it.wy + T.y;
       if (sx < -ox - 100 || sy < -oy - 20 || sx > W + ox + 100 || sy > H + oy + 20) continue;
-      const s = STYLE[it.st];
-      const t = s.upper ? (it.up ||= it.t.toUpperCase()) : it.t;
-      const font = s.font(z), ls = s.ls || 0;
-      const tw = textW(font, ls, t), th = s.size + 2;
-      if (s.area) {
-        const box = [sx - tw / 2, sy - th / 2, tw, th];
-        if (!grid.free(box, 2)) continue;
-        grid.add(box);
-        text(t, sx, sy, font, C[s.color], ls, "center");
-        placed.push({ it, sx, sy, box });
-        continue;
-      }
-      const r = s.sym ? 4 : 0;
-      let box = [sx + r + 3, sy - th / 2, tw, th], align = "left";
-      const symBox = [sx - r - 1, sy - r - 1, 2 * r + 2, 2 * r + 2];
-      if (!grid.free(symBox, 0)) continue;
-      if (!grid.free(box, 1)) {
-        box = [sx - r - 3 - tw, sy - th / 2, tw, th]; align = "right";
-        if (!grid.free(box, 1)) continue;
-      }
-      grid.add(box); grid.add(symBox);
-      drawSymbol(s.sym, sx, sy);
-      text(t, align === "left" ? sx + r + 3 : sx - r - 3, sy, font, C[s.color], ls, align);
-      placed.push({ it, sx, sy, box });
+      placeLabel(grid, z, it, sx, sy);
     }
+    // towns last, biggest first, so they never push out cities or sights
+    if (towns && z >= 6.2) {
+      const x0 = (-ox - 100 - T.x) / T.k, x1 = (W + ox + 100 - T.x) / T.k;
+      const y0 = (-oy - 20 - T.y) / T.k, y1 = (H + oy + 20 - T.y) / T.k;
+      const cand = towns.query(x0, x1, y0, y1).filter((it) => z >= it.mz).sort((a, b) => b.pop - a.pop);
+      for (let i = 0; i < cand.length && i < 4000; i++) {
+        const it = cand[i];
+        placeLabel(grid, z, it, T.k * it.wx + T.x, T.k * it.wy + T.y);
+      }
+    }
+  }
+  function placeLabel(grid, z, it, sx, sy) {
+    const s = STYLE[it.st];
+    const t = s.upper ? (it.up ||= it.t.toUpperCase()) : it.t;
+    const font = s.font(z), ls = s.ls || 0;
+    const tw = textW(font, ls, t), th = s.size + 2;
+    if (s.area) {
+      const box = [sx - tw / 2, sy - th / 2, tw, th];
+      if (!grid.free(box, 2)) return;
+      grid.add(box);
+      text(t, sx, sy, font, C[s.color], ls, "center");
+      placed.push({ it, sx, sy, box });
+      return;
+    }
+    const r = s.sym ? 4 : 0;
+    let box = [sx + r + 3, sy - th / 2, tw, th], align = "left";
+    const symBox = [sx - r - 1, sy - r - 1, 2 * r + 2, 2 * r + 2];
+    if (!grid.free(symBox, 0)) return;
+    if (!grid.free(box, 1)) {
+      box = [sx - r - 3 - tw, sy - th / 2, tw, th]; align = "right";
+      if (!grid.free(box, 1)) return;
+    }
+    grid.add(box); grid.add(symBox);
+    drawSymbol(s.sym, sx, sy);
+    text(t, align === "left" ? sx + r + 3 : sx - r - 3, sy, font, C[s.color], ls, align);
+    placed.push({ it, sx, sy, box });
   }
 
   function drawSymbol(sym, x, y) {
@@ -271,6 +285,8 @@ export function createMap(canvas, { world50, labels, initialView }) {
       g.fillStyle = C["pin-label"]; g.strokeStyle = C["label-halo"]; g.beginPath(); g.arc(x, y, 3.6, 0, 7); g.fill(); g.stroke();
     } else if (sym === "tick") {
       g.fillStyle = C["label-soft"]; g.beginPath(); g.arc(x, y, 1.8, 0, 7); g.fill();
+    } else if (sym === "small") {
+      g.fillStyle = C.label; g.beginPath(); g.arc(x, y, 1.7, 0, 7); g.fill();
     }
   }
 
@@ -425,6 +441,12 @@ export function createMap(canvas, { world50, labels, initialView }) {
       invalidate();
     },
     setVisited(set) { visited = set; invalidate(); },
+    setTowns(rows, cities) {
+      const cell = Math.abs(projection([1, 0])[0] - projection([0, 0])[0]);
+      towns = new PointIndex(cell);
+      for (const it of buildTowns(rows, cities, projection)) towns.add(it.wx, it.wy, it);
+      invalidate();
+    },
     setTarget(ll) { target = ll ? projection(ll) : null; schedule(); },
     screenOf(lon, lat) { const [wx, wy] = projection([lon, lat]); return [T.k * wx + T.x, T.k * wy + T.y]; },
     
@@ -590,7 +612,45 @@ export const STYLE = {
   landmark:{ font: () => "500 12px Barlow, sans-serif", size: 12, color: "landmark", sym: "mark" },
   island:  { font: ser(11), size: 11, color: "label-soft", sym: "tick" },
   user:    { font: () => "600 12px Barlow, sans-serif", size: 12, color: "label", sym: "user" },
+  town:    { font: () => "400 11px Barlow, sans-serif", size: 11, color: "label", sym: "small" },
 };
+
+// ---- towns and villages (GeoNames, population ≥ 1000) — shown only when zoomed in, from a grid index ----
+// zoom at which a town of this size may appear (smaller towns need a closer view)
+export const townZoom = (pop) => (pop >= 50000 ? 6.2 : pop >= 15000 ? 6.9 : pop >= 5000 ? 7.6 : pop >= 2000 ? 8.2 : 8.8);
+const fold = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export class PointIndex {
+  constructor(cell) { this.cell = cell; this.m = new Map(); }
+  key(i, j) { return i * 65536 + j; }
+  add(a, b, it) {
+    const k = this.key(Math.floor(a / this.cell), Math.floor(b / this.cell));
+    let l = this.m.get(k); if (!l) this.m.set(k, (l = [])); l.push(it);
+  }
+  // items in [a0,a1]×[b0,b1]; wrapA = width of a full turn in a (for longitudes), else 0
+  query(a0, a1, b0, b1, wrapA = 0) {
+    const out = [], c = this.cell;
+    const n = wrapA ? Math.round(wrapA / c) : 0;
+    const i0 = Math.floor(a0 / c), i1 = Math.floor(a1 / c), j0 = Math.floor(b0 / c), j1 = Math.floor(b1 / c);
+    if ((i1 - i0) * (j1 - j0) > 40000) return out;                 // view too large: towns are not shown anyway
+    for (let i = i0; i <= i1; i++) {
+      const ii = n ? ((i + n / 2) % n + n) % n - n / 2 : i;
+      for (let j = j0; j <= j1; j++) { const l = this.m.get(this.key(ii, j)); if (l) for (const it of l) out.push(it); }
+    }
+    return out;
+  }
+}
+// rows: [name, iso, pop, lon, lat]; towns already among the Natural Earth cities are skipped
+export function buildTowns(rows, cities, project) {
+  const ne = new Map();
+  for (const [n, , , lon, lat] of cities) { const k = fold(n); (ne.get(k) || ne.set(k, []).get(k)).push([lon, lat]); }
+  const out = [];
+  for (const [n, iso, pop, lon, lat] of rows) {
+    if ((ne.get(fold(n)) || []).some(([x, y]) => Math.abs(x - lon) < 0.25 && Math.abs(y - lat) < 0.25)) continue;
+    const p = project([lon, lat]); if (!p) continue;
+    out.push({ t: n, st: "town", wx: p[0], wy: p[1], lon, lat, mz: townZoom(pop), xz: 99, kind: "town", iso, pop });
+  }
+  return out;
+}
 
 export function buildLabelItems(L, projection, areaByA3) {
   const out = [];

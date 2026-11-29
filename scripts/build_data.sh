@@ -7,7 +7,8 @@ B=https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson
 for f in ne_50m_admin_0_countries ne_50m_lakes ne_50m_rivers_lake_centerlines ne_50m_admin_1_states_provinces_lines \
          ne_50m_geography_marine_polys ne_10m_admin_0_countries ne_10m_lakes ne_10m_rivers_lake_centerlines \
          ne_10m_populated_places_simple ne_10m_geography_regions_points ne_10m_geography_regions_elevation_points \
-         ne_10m_geography_regions_polys ne_10m_geography_marine_polys; do
+         ne_10m_geography_regions_polys ne_10m_geography_marine_polys \
+         ne_10m_rivers_europe ne_10m_rivers_north_america ne_10m_lakes_europe ne_10m_lakes_north_america; do
   [ -f raw/$f.geojson ] || curl -sfL -o raw/$f.geojson $B/$f.geojson
 done
 cp scripts/landmarks.json raw/landmarks.json
@@ -19,9 +20,14 @@ cd raw
   -i ne_50m_rivers_lake_centerlines.geojson -filter-fields name,scalerank -rename-fields r=scalerank -rename-layers rivers \
   -i ne_50m_admin_1_states_provinces_lines.geojson -filter-fields -rename-layers admin1 \
   -target '*' -o format=topojson quantization=100000 ../data/world50.json
+# 10m rivers/lakes plus the extra-detail sets Natural Earth has for Europe (to the Caucasus) and North America
+../$MS -i ne_10m_rivers_lake_centerlines.geojson ne_10m_rivers_europe.geojson ne_10m_rivers_north_america.geojson combine-files \
+  -filter-fields name,scalerank -merge-layers force -filter '!this.isNull' -o format=geojson rivers_all.geojson
+../$MS -i ne_10m_lakes.geojson ne_10m_lakes_europe.geojson ne_10m_lakes_north_america.geojson combine-files \
+  -filter-fields name -merge-layers force -filter '!this.isNull' -o format=geojson lakes_all.geojson
 ../$MS -i ne_10m_admin_0_countries.geojson -simplify 40% keep-shapes -filter-fields ADM0_A3 -rename-fields a3=ADM0_A3 -rename-layers countries \
-  -i ne_10m_lakes.geojson -simplify 40% -filter-fields name -rename-layers lakes \
-  -i ne_10m_rivers_lake_centerlines.geojson -simplify 40% -filter-fields name,scalerank -rename-fields r=scalerank -rename-layers rivers \
+  -i lakes_all.geojson -simplify 40% -filter-fields name -rename-layers lakes \
+  -i rivers_all.geojson -simplify 40% -filter-fields name,scalerank -rename-fields r=scalerank -rename-layers rivers \
   -target '*' -o format=topojson quantization=200000 ../data/world10.json
 ../$MS -i ne_10m_geography_regions_polys.geojson -points inner -filter-fields NAME,FEATURECLA,MIN_LABEL,SCALERANK -o format=geojson regions_pts.geojson
 ../$MS -i ne_50m_geography_marine_polys.geojson -points inner -filter-fields name,featurecla,min_label,scalerank -o format=geojson marine_pts.geojson

@@ -8,7 +8,7 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius } from "./map.js?v=20261128211553";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns } from "./map.js?v=20261129120917";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -27,6 +27,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView }) 
 
   let userLabels = [], pins = [], visited = new Set(), target = null;
   let placed = [], pinHits = [];
+  let towns = null;   // PointIndex (1° cells) of town labels, once the gazetteer has loaded
 
   // ---------- view state ----------
   const proj = d3.geoOrthographic().clipAngle(90);
@@ -211,7 +212,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView }) 
     }
     if (!interacting || z >= 5) {
       ctx.strokeStyle = C.river;
-      for (const [r, chunks] of L.rivers) { if (r > z * 1.6 + 1) continue; ctx.lineWidth = r <= 2 ? 1.1 : 0.7; strokeChunks(chunks); }
+      for (const [r, chunks] of L.rivers) { if (r > z * 1.6 + 1) continue; ctx.lineWidth = r <= 2 ? 1.1 : r >= 10 ? 0.55 : 0.7; strokeChunks(chunks); }
     }
     ctx.fillStyle = C.water; fillChunks(F.lakes);
     ctx.strokeStyle = C.coast; ctx.lineWidth = 0.6; strokeChunks(F.lakes);
@@ -280,31 +281,47 @@ export function createGlobe(canvas, { world50, world110, labels, initialView }) 
       if (!p) continue;
       const [sx, sy] = p;
       if (sx < -100 || sy < -20 || sx > W + 100 || sy > H + 20) continue;
-      const s = STYLE[it.st];
-      const t = s.upper ? (it.up ||= it.t.toUpperCase()) : it.t;
-      const font = s.font(z), ls = s.ls || 0;
-      const tw = textW(font, ls, t), th = s.size + 2;
-      if (s.area) {
-        const box = [sx - tw / 2, sy - th / 2, tw, th];
-        if (!inDisc(box) || !grid.free(box, 2)) continue;
-        grid.add(box); text(t, sx, sy, font, C[s.color], ls, "center");
-        placed.push({ it, sx, sy, box });
-      } else {
-        const r = s.sym ? 4 : 0;
-        let box = [sx + r + 3, sy - th / 2, tw, th], align = "left";
-        const symBox = [sx - r - 1, sy - r - 1, 2 * r + 2, 2 * r + 2];
-        if (!grid.free(symBox, 0)) continue;
-        if (!inDisc(box) || !grid.free(box, 1)) {
-          box = [sx - r - 3 - tw, sy - th / 2, tw, th]; align = "right";
-          if (!inDisc(box) || !grid.free(box, 1)) continue;
-        }
-        grid.add(box); grid.add(symBox);
-        drawSymbol(s.sym, sx, sy);
-        text(t, align === "left" ? sx + r + 3 : sx - r - 3, sy, font, C[s.color], ls, align);
-        placed.push({ it, sx, sy, box });
-      }
-      if (++n >= budget) break;
+      if (placeLabel(grid, z, it, sx, sy, inDisc) && ++n >= budget) return;
     }
+    // towns last, biggest first, so they never push out cities or sights
+    if (towns && z >= 6.2) {
+      const clon = -rot[0], clat = -rot[1];
+      const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) * DEG + 1;
+      const lat0 = Math.max(-90, clat - a), lat1 = Math.min(90, clat + a);
+      const wl = Math.min(180, a / Math.cos(Math.min(89, Math.max(Math.abs(lat0), Math.abs(lat1))) * RAD));
+      const cand = towns.query(clon - wl, clon + wl, lat0, lat1, 360).filter((it) => z >= it.mz).sort((a, b) => b.pop - a.pop);
+      for (let i = 0; i < cand.length && i < 4000; i++) {
+        const it = cand[i], p = sxy(it.lon, it.lat, 0.06);
+        if (!p || p[0] < -100 || p[1] < -20 || p[0] > W + 100 || p[1] > H + 20) continue;
+        if (placeLabel(grid, z, it, p[0], p[1], inDisc) && ++n >= budget) return;
+      }
+    }
+  }
+  function placeLabel(grid, z, it, sx, sy, inDisc) {
+    const s = STYLE[it.st];
+    const t = s.upper ? (it.up ||= it.t.toUpperCase()) : it.t;
+    const font = s.font(z), ls = s.ls || 0;
+    const tw = textW(font, ls, t), th = s.size + 2;
+    if (s.area) {
+      const box = [sx - tw / 2, sy - th / 2, tw, th];
+      if (!inDisc(box) || !grid.free(box, 2)) return false;
+      grid.add(box); text(t, sx, sy, font, C[s.color], ls, "center");
+      placed.push({ it, sx, sy, box });
+      return true;
+    }
+    const r = s.sym ? 4 : 0;
+    let box = [sx + r + 3, sy - th / 2, tw, th], align = "left";
+    const symBox = [sx - r - 1, sy - r - 1, 2 * r + 2, 2 * r + 2];
+    if (!grid.free(symBox, 0)) return false;
+    if (!inDisc(box) || !grid.free(box, 1)) {
+      box = [sx - r - 3 - tw, sy - th / 2, tw, th]; align = "right";
+      if (!inDisc(box) || !grid.free(box, 1)) return false;
+    }
+    grid.add(box); grid.add(symBox);
+    drawSymbol(s.sym, sx, sy);
+    text(t, align === "left" ? sx + r + 3 : sx - r - 3, sy, font, C[s.color], ls, align);
+    placed.push({ it, sx, sy, box });
+    return true;
   }
   function drawSymbol(sym, x, y) {
     if (!sym) return;
@@ -321,6 +338,8 @@ export function createGlobe(canvas, { world50, world110, labels, initialView }) 
       g.fillStyle = C["pin-label"]; g.strokeStyle = C["label-halo"]; g.beginPath(); g.arc(x, y, 3.6, 0, 7); g.fill(); g.stroke();
     } else if (sym === "tick") {
       g.fillStyle = C["label-soft"]; g.beginPath(); g.arc(x, y, 1.8, 0, 7); g.fill();
+    } else if (sym === "small") {
+      g.fillStyle = C.label; g.beginPath(); g.arc(x, y, 1.7, 0, 7); g.fill();
     }
   }
 
@@ -450,6 +469,11 @@ export function createGlobe(canvas, { world50, world110, labels, initialView }) 
       schedule();
     },
     setVisited(set) { visited = set; schedule(); },
+    setTowns(rows, cities) {
+      towns = new PointIndex(1);
+      for (const it of buildTowns(rows, cities, (ll) => ll)) towns.add(it.lon, it.lat, it);
+      schedule();
+    },
     setTarget(ll) { target = ll; schedule(); },
     screenOf(lon, lat) { front(); return sxy(lon, lat, -1) || [-9999, -9999]; },
     countryAt,

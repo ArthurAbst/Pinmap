@@ -53,6 +53,7 @@ export function createSearch(L) {
         const dup = (neCity.get(k) || []).some(([x, y]) => Math.abs(x - lon) < 0.3 && Math.abs(y - lat) < 0.3);
         if (!dup) add(n, pop >= 15000 ? "city" : "town", cc, lon, lat, 4 + Math.log10(pop + 10) * 6, { pop });
       }
+      return rows;
     }).catch(() => { gazetteer = null; });
     return gazetteer;
   }
