@@ -1,14 +1,14 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129150803";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129150803";
-import * as store from "./store.js?v=20261129150803";
-import * as sync from "./sync.js?v=20261129150803";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129150803";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129150803";
-import { createRelief } from "./relief.js?v=20261129150803";
-import { createLakes, searchLakes } from "./lakes.js?v=20261129150803";
-import { createGlobe } from "./globe.js?v=20261129150803";
+import { createMap } from "./map.js?v=20261129151631";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129151631";
+import * as store from "./store.js?v=20261129151631";
+import * as sync from "./sync.js?v=20261129151631";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129151631";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129151631";
+import { createRelief } from "./relief.js?v=20261129151631";
+import { createLakes, searchLakes } from "./lakes.js?v=20261129151631";
+import { createGlobe } from "./globe.js?v=20261129151631";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -55,6 +55,7 @@ const mode = (() => { try { return localStorage.getItem(MODE_KEY) === "flat" ? "
 
   map.on("mapclick", onMapClick);
   map.on("pin", onPinClick);
+  map.on("cluster", openCluster);
   map.on("hover", onHover);
   map.on("move", () => { positionPopover(); positionPeek(); });
   map.on("needDetail", loadDetail);
@@ -185,12 +186,46 @@ function onHover(h) {
   if (!h) { tip.hidden = true; return; }
   if (single && wizOpen()) tip.textContent = `Add the photos to “${h.list[0].name}”`;
   else if (single) { tip.hidden = true; return; }   // touch screens: the tap opens the preview
-  else tip.textContent = `${h.list.length} places — click to zoom in`;
+  else if (!matchMedia("(hover: hover)").matches) { tip.hidden = true; return; }   // touch: the tap opens the list
+  else tip.textContent = `${h.list.length} places — click to choose`;
   tip.style.left = h.x + 14 + "px"; tip.style.top = h.y + 10 + "px"; tip.hidden = false;
 }
 
+// ---------------- several pins in one spot: choose from a list ----------------
+let clusterAt = null;
+async function openCluster({ x, y, list }) {
+  closeResults(); onlySheet("clist"); hidePeek(); closePopover(); $("#tip").hidden = true;
+  const places = list.map((p) => state.places.get(p.id)).filter(Boolean);
+  if (!places.length) return;
+  clusterAt = { places };
+  $("#clTitle").textContent = `${places.length} places here`;
+  const counts = await Promise.all(places.map((p) => store.photosOf(p.id).then((ph) => ph.length).catch(() => 0)));
+  $("#clRows").innerHTML = places.map((p, i) => `<button class="res" type="button" data-id="${p.id}"><span class="ic" style="color:var(--pin-visited)">●</span><span><b>${esc(p.name)}</b><small>${esc([p.country, counts[i] ? plural(counts[i], "photo") : ""].filter(Boolean).join(" · "))}</small></span></button>`).join("");
+  const box = $("#clist");
+  box.hidden = false;
+  if (!isPhone()) {
+    const w = box.offsetWidth, h = box.offsetHeight;
+    let left = x + 24, top = y - h / 2;
+    if (left + w > innerWidth - 12) left = x - w - 24;
+    box.style.left = Math.max(12, left) + "px"; box.style.top = Math.max(70, Math.min(innerHeight - h - 12, top)) + "px";
+  }
+}
+function closeCluster() { $("#clist").hidden = true; clusterAt = null; }
+$("#clRows").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-id]"); if (!b) return;
+  closeCluster(); onPinClick(b.dataset.id);
+});
+$("#clClose").addEventListener("click", closeCluster);
+$("#clZoom").addEventListener("click", () => {
+  const ps = clusterAt?.places; if (!ps) return;
+  closeCluster();
+  const lon = ps.reduce((a, p) => a + p.lon, 0) / ps.length, lat = ps.reduce((a, p) => a + p.lat, 0) / ps.length;
+  map.flyTo(lon, lat, map.zoomLevel() + 2.5);
+});
+
 // ---------------- new pin popover ----------------
 function onMapClick({ x, y, lon, lat, feature }) {
+  if (!$("#clist").hidden) { closeCluster(); return; }   // first tap outside just closes the list
   if (wizOpen()) return wizChoose({ name: feature ? feature.name || feature.t : "", kind: feature ? feature.kind : "", lon, lat });
   if (!$("#peek").hidden) { hidePeek(); return; }   // first tap outside just closes the preview
   const country = map.countryAt(lon, lat);
@@ -211,6 +246,7 @@ function onlySheet(keep) {
   if (keep !== "card" && !$("#card").hidden) closeCard();
   if (keep !== "peek") hidePeek();
   if (keep !== "pop" && !$("#pop").hidden) closePopover();
+  if (keep !== "clist" && !$("#clist").hidden) closeCluster();
 }
 
 function openPopover(d) {
@@ -1545,6 +1581,7 @@ document.addEventListener("keydown", (e) => {
     if (!$("#auth").hidden) closeAuth();
     else if (!$("#peek").hidden) hidePeek();
     else if (!$("#pop").hidden) closePopover();
+    else if (!$("#clist").hidden) closeCluster();
     else if (wizOpen()) wizCancel();
     else if (!$("#card").hidden) closeCard();
   }

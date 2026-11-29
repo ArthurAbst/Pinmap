@@ -8,8 +8,8 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129150803";
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261129150803";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129151631";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261129151631";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -516,7 +516,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     const [x, y] = xy(e);
     const hit = pinAt(x, y);
     if (hit && hit.list.length === 1) return emit("pin", hit.list[0].id);
-    if (hit) { const p = hit.list[0]; animateTo(p.lon, p.lat, clampR(R * 4), 700); return; }
+    if (hit) return emit("cluster", { x: hit.sx, y: hit.sy, list: hit.list });   // several pins: let the app offer a list
     const ll = lonLatAt(x, y);
     if (!ll) return;
     const f = nearestFeature(x, y);

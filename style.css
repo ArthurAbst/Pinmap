@@ -366,3 +366,8 @@ body.wizard-on .search{visibility:hidden}
 .cres{flex:none;margin:-4px 0 10px;border:1px solid var(--line);border-radius:12px;padding:4px;max-height:min(42vh,360px);overflow:auto;background:var(--surface)}
 .cres[hidden]{display:none}
 .cres .res-sec{padding:6px 10px 2px}
+
+/* list of places under a cluster of pins */
+.clist{width:300px}
+.clist .plist{max-height:min(46vh,320px);margin-bottom:6px}
+@media (max-width:700px){.clist.clist{width:auto}}

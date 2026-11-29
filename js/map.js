@@ -9,8 +9,8 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129150803";
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129150803";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129151631";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129151631";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -482,11 +482,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     const [x, y] = eventXY(e);
     const hit = pinAt(x, y);
     if (hit && hit.list.length === 1) return emit("pin", hit.list[0].id);
-    if (hit) {   // cluster: zoom into it
-      const k = Math.min(T.k * 4, fitK * 900);
-      sel.transition().duration(reduceMotion() ? 0 : 600).call(zoom.scaleTo, k, [hit.sx, hit.sy]);
-      return;
-    }
+    if (hit) return emit("cluster", { x: hit.sx, y: hit.sy, list: hit.list });   // several pins: let the app offer a list
     const ll = lonLatAt(x, y);
     if (!ll) return;
     const f = nearestFeature(x, y);
