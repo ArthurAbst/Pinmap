@@ -9,13 +9,15 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129125517";
+export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
 const CELL = 50;                       // geometry chunk size in world units
 const MARGIN = 0.3;                    // snapshot margin around the viewport (fraction)
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 export const COLOR_VARS = ["desk", "water", "land", "visited", "coast", "border", "admin1", "river", "grat",
-  "label", "label-soft", "label-water", "label-phys", "label-halo", "landmark", "pin-label", "accent"];
+  "label", "label-soft", "label-water", "label-phys", "label-halo", "landmark", "pin-label", "accent", "contour"];
 
 export function createMap(canvas, { world50, labels, initialView, relief }) {
   const projection = d3.geoNaturalEarth1().fitWidth(W0, { type: "Sphere" }).precision(0.2);
@@ -134,11 +136,18 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     composite();
     if (!detail && !detailLoading && ez() >= 3.6) emit("needDetail");
   }
-  // shaded relief over the land, in snapshot pixels
-  function drawRelief(g, ox, oy, SW, SH, sd) {
-    const toPx = (wx, wy) => [sd * (T.k * wx + T.x + ox), sd * (T.k * wy + T.y + oy)];
-    const project = (lon, lat) => { const p = projection([lon, lat]); return p ? toPx(p[0], p[1]) : null; };
-    // view extent in lon/lat: invert a grid of points over the snapshot
+  // relief: contour lines from elevation tiles, cached as Path2D in world units per contour set
+  const contourPaths = new WeakMap();
+  function segPath(arr) {
+    const p = new Path2D();
+    for (let i = 0; i < arr.length; i += 4) {
+      const a = projection([arr[i], arr[i + 1]]), b = projection([arr[i + 2], arr[i + 3]]);
+      if (a && b) { p.moveTo(a[0], a[1]); p.lineTo(b[0], b[1]); }
+    }
+    return p;
+  }
+  function drawContours(g, z, px, ox, oy, SW, SH) {
+    if (!relief || z < RELIEF_MIN_ZOOM) return;
     let lo0 = 180, lo1 = -180, la0 = 90, la1 = -90;
     for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
       const ll = projection.invert([((SW * i) / 6 - ox - T.x) / T.k, ((SH * j) / 6 - oy - T.y) / T.k]);
@@ -146,15 +155,22 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
       lo0 = Math.min(lo0, ll[0]); lo1 = Math.max(lo1, ll[0]); la0 = Math.min(la0, ll[1]); la1 = Math.max(la1, ll[1]);
     }
     if (lo0 > lo1) return;
-    const pad = Math.max(0.5, (lo1 - lo0) / 12);
+    const pad = Math.max(0.2, (lo1 - lo0) / 20);
     const c = projection.invert([(W / 2 - T.x) / T.k, (H / 2 - T.y) / T.k]) || [0, 0];
     const lat = Math.max(-80, Math.min(80, c[1]));
     const a = projection([c[0], lat]), b = projection([c[0], lat + 0.05]);
     const kmPerPx = a && b ? 5.53 / (Math.hypot(a[0] - b[0], a[1] - b[1]) * T.k || 1e-9) : 50;
-    relief.draw(g, {
-      w: snap.width, h: snap.height, project, kmPerPx, lat,
-      bbox: [Math.max(-180, lo0 - pad), Math.max(-85, la0 - pad), Math.min(180, lo1 + pad), Math.min(85, la1 + pad)],
-    });
+    const sets = relief.sets({ kmPerPx, lat,
+      bbox: [Math.max(-180, lo0 - pad), Math.max(-85, la0 - pad), Math.min(180, lo1 + pad), Math.min(85, la1 + pad)] });
+    g.save();
+    g.strokeStyle = C.contour; g.lineCap = "round"; g.lineJoin = "round";
+    for (const set of sets) {
+      let P = contourPaths.get(set);
+      if (!P) contourPaths.set(set, (P = { minor: segPath(set.minor), major: segPath(set.major) }));
+      g.globalAlpha = 0.45; g.lineWidth = 0.6 * px; g.stroke(P.minor);
+      g.globalAlpha = 0.85; g.lineWidth = 0.95 * px; g.stroke(P.major);
+    }
+    g.restore();
   }
   function snapTooFar() {
     const s = T.k / S.k;
@@ -188,7 +204,7 @@ export function createMap(canvas, { world50, labels, initialView, relief }) {
     g.fillStyle = C.land; fill(L.land);
     g.fillStyle = C.visited;
     for (const a3 of visited) { const cs = L.byA3.get(a3); if (cs) fill(cs); }
-    if (relief) drawRelief(g, ox, oy, SW, SH, sd);
+    drawContours(g, z, px, ox, oy, SW, SH);
 
     if (z >= 3.4) {
       g.strokeStyle = C.admin1; g.lineWidth = 0.7 * px; g.setLineDash([3 * px, 2 * px]);

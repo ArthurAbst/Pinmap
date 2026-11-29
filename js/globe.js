@@ -8,7 +8,7 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns } from "./map.js?v=20261129124330";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM } from "./map.js?v=20261129125517";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -206,7 +206,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
       for (const a3 of visited) for (const c of (F.byA3.get(a3) || L.byA3.get(a3) || [])) if (vis(c)) path(c.geom);
       ctx.fill();
     }
-    if (relief) drawRelief();
+    drawContours(z);
     ctx.lineJoin = "round"; ctx.lineCap = "round";
     if (!interacting && z >= 3.4 && lod.mid.admin1.length) {
       ctx.strokeStyle = C.admin1; ctx.lineWidth = 0.7; ctx.setLineDash([3, 2]); strokeChunks(lod.mid.admin1); ctx.setLineDash([]);
@@ -267,18 +267,30 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     ctx.lineJoin = "round"; ctx.strokeStyle = C["label-halo"]; ctx.lineWidth = 3.5; ctx.strokeText(t, x, y);
     ctx.fillStyle = color; ctx.fillText(t, x, y);
   }
-  // shaded relief over the land (device pixels)
-  function drawRelief() {
+  // relief: contour lines from elevation tiles (only the bolder ones while spinning)
+  function drawContours(z) {
+    if (!relief || z < RELIEF_MIN_ZOOM) return;
     front();
     const clon = -rot[0], clat = -rot[1];
-    const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) / RAD + 1;
+    const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) / RAD + 0.3;
     const lat0 = Math.max(-85, clat - a), lat1 = Math.min(85, clat + a);
     const wl = Math.min(180, a / Math.cos(Math.min(89, Math.max(Math.abs(lat0), Math.abs(lat1))) * RAD));
-    relief.draw(ctx, {
-      w: Math.round(W * dpr), h: Math.round(H * dpr), fast: interacting,
-      project: (lon, lat) => { const p = sxy(lon, lat, 0.0); return p ? [p[0] * dpr, p[1] * dpr] : null; },
-      bbox: [clon - wl, lat0, clon + wl, lat1], kmPerPx: 6371 / R, lat: Math.max(-80, Math.min(80, clat)),
-    });
+    const sets = relief.sets({ bbox: [clon - wl, lat0, clon + wl, lat1], kmPerPx: 6371 / R, lat: Math.max(-80, Math.min(80, clat)) });
+    if (!sets.length) return;
+    ctx.save();
+    ctx.strokeStyle = C.contour; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (const [kind, alpha, width] of interacting ? [["major", 0.85, 0.95]] : [["minor", 0.45, 0.6], ["major", 0.85, 0.95]]) {
+      ctx.beginPath();
+      for (const set of sets) {
+        const arr = set[kind];
+        for (let i = 0; i < arr.length; i += 4) {
+          const p = sxy(arr[i], arr[i + 1], 0), q = sxy(arr[i + 2], arr[i + 3], 0);
+          if (p && q) { ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); }
+        }
+      }
+      ctx.globalAlpha = alpha; ctx.lineWidth = width; ctx.stroke();
+    }
+    ctx.restore();
   }
   function drawLabels(grid, z) {
     placed = [];

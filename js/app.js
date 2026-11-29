@@ -1,13 +1,13 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261129124330";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129124330";
-import * as store from "./store.js?v=20261129124330";
-import * as sync from "./sync.js?v=20261129124330";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129124330";
-import { waters, heights, OCEANS } from "./stats.js?v=20261129124330";
-import { createRelief } from "./relief.js?v=20261129124330";
-import { createGlobe } from "./globe.js?v=20261129124330";
+import { createMap } from "./map.js?v=20261129125517";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261129125517";
+import * as store from "./store.js?v=20261129125517";
+import * as sync from "./sync.js?v=20261129125517";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261129125517";
+import { waters, heights, OCEANS } from "./stats.js?v=20261129125517";
+import { createRelief } from "./relief.js?v=20261129125517";
+import { createGlobe } from "./globe.js?v=20261129125517";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
