@@ -8,9 +8,9 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130093546";
-import { placeSights } from "./sights.js?v=20261130093546";
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261130093546";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130095232";
+import { placeSights } from "./sights.js?v=20261130095232";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, SPREAD, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261130095232";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -341,9 +341,9 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     ctx.restore();
     drawContourText(ctx, contourSpots, C["contour-label"]);
   }
-  let sights = [], sightHits = [];
+  let sights = [], sightHits = [], dots = [];
   function drawLabels(grid, z) {
-    placed = [];
+    placed = []; dots = [];
     for (const sp of contourSpots) grid.add(sp.box);          // other labels keep clear of contour heights
     // when the planet's edge is on screen, keep every label inside the disc
     const edge = R < Math.hypot(W, H) / 2, cx = W / 2, cy = H / 2, r2 = (R - 2) ** 2;
@@ -351,15 +351,18 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
       .every(([px, py]) => (px - cx) ** 2 + (py - cy) ** 2 < r2);
     const budget = interacting ? 140 : 1e9;   // fewer labels while spinning
     let n = 0;
-    sightHits = placeSights(sights, z, (lon, lat) => sxy(lon, lat, 0.03), { ctx, grid, text, textW, C, W, H, fits: inDisc });
     const all = userLabels.length ? userLabels.concat(items) : items;
-    for (const it of all) {
-      if (z < it.mz || z > it.xz) continue;
-      const p = sxy(it.lon, it.lat, STYLE[it.st].area ? 0.25 : 0.06);
-      if (!p) continue;
-      const [sx, sy] = p;
-      if (sx < -100 || sy < -20 || sx > W + 100 || sy > H + 20) continue;
-      if (placeLabel(grid, z, it, sx, sy, inDisc) && ++n >= budget) return;
+    // capitals first, then landmark icons (they step aside if a capital is on the spot), then the rest
+    for (const pass of [true, false]) {
+      for (const it of all) {
+        if (z < it.mz || z > it.xz || (it.st === "capital") !== pass) continue;
+        const p = sxy(it.lon, it.lat, STYLE[it.st].area ? 0.25 : 0.06);
+        if (!p) continue;
+        const [sx, sy] = p;
+        if (sx < -100 || sy < -20 || sx > W + 100 || sy > H + 20) continue;
+        if (placeLabel(grid, z, it, sx, sy, inDisc) && ++n >= budget) return;
+      }
+      if (pass) sightHits = placeSights(sights, z, (lon, lat) => sxy(lon, lat, 0.03), { ctx, grid, text, textW, C, W, H, fits: inDisc });
     }
     if (reliefView && !interacting) placePeaks(reliefPeakItems(relief.peaks(reliefView), atlasPeaks), z,
       (lon, lat) => sxy(lon, lat, 0.06), (it, sx, sy) => placeLabel(grid, z, it, sx, sy, inDisc), W, H);
@@ -370,7 +373,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
         (it, sx, sy) => placeLabel(grid, z, it, sx, sy, inDisc), textW, atlasLakes);
     }
     // towns last, biggest first, so they never push out cities or sights
-    if (towns && z >= 6.2) {
+    if (towns && z >= 6.8) {
       const clon = -rot[0], clat = -rot[1];
       const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) * DEG + 1;
       const lat0 = Math.max(-90, clat - a), lat1 = Math.min(90, clat + a);
@@ -385,6 +388,8 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
   }
   function placeLabel(grid, z, it, sx, sy, inDisc) {
     const s = STYLE[it.st];
+    const spread = SPREAD[it.st];
+    if (spread && dots.some(([dx, dy]) => (dx - sx) ** 2 + (dy - sy) ** 2 < spread * spread)) return false;   // keep towns apart
     const t = s.upper ? (it.up ||= it.t.toUpperCase()) : it.t;
     const font = (it.font || s.font)(z), ls = it.ls ?? s.ls ?? 0;
     const tw = textW(font, ls, t), th = (it.size || s.size) + 2;
@@ -407,6 +412,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     drawSymbol(s.sym, sx, sy);
     text(t, align === "left" ? sx + r + 3 : sx - r - 3, sy, font, C[s.color], ls, align);
     placed.push({ it, sx, sy, box });
+    if (it.st === "city" || it.st === "town" || it.st === "capital") dots.push([sx, sy]);
     return true;
   }
   function drawSymbol(sym, x, y) {

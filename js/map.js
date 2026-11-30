@@ -9,9 +9,9 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261130093546";
-import { placeSights } from "./sights.js?v=20261130093546";
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130093546";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261130095232";
+import { placeSights } from "./sights.js?v=20261130095232";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130095232";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -303,19 +303,22 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     G.fillStyle = color; G.fillText(t, x, y);
   }
 
-  let sights = [], sightHits = [];
+  let sights = [], sightHits = [], dots = [];
   function drawLabels(grid, z, ox, oy) {
-    placed = [];
+    placed = []; dots = [];
     for (const sp of contourSpots) grid.add(sp.box);          // other labels keep clear of contour heights
-    sightHits = placeSights(sights, z, (lon, lat) => {
-      const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
-    }, { ctx: G, grid, text, textW, C, W, H });
     const all = userLabels.length ? userLabels.concat(items) : items;
-    for (const it of all) {
-      if (z < it.mz || z > it.xz) continue;
-      const sx = T.k * it.wx + T.x, sy = T.k * it.wy + T.y;
-      if (sx < -ox - 100 || sy < -oy - 20 || sx > W + ox + 100 || sy > H + oy + 20) continue;
-      placeLabel(grid, z, it, sx, sy);
+    // capitals first, then landmark icons (they step aside if a capital is on the spot), then the rest
+    for (const pass of [true, false]) {
+      for (const it of all) {
+        if (z < it.mz || z > it.xz || (it.st === "capital") !== pass) continue;
+        const sx = T.k * it.wx + T.x, sy = T.k * it.wy + T.y;
+        if (sx < -ox - 100 || sy < -oy - 20 || sx > W + ox + 100 || sy > H + oy + 20) continue;
+        placeLabel(grid, z, it, sx, sy);
+      }
+      if (pass) sightHits = placeSights(sights, z, (lon, lat) => {
+        const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
+      }, { ctx: G, grid, text, textW, C, W, H });
     }
     if (reliefView) placePeaks(reliefPeakItems(relief.peaks(reliefView), atlasPeaks), z, (lon, lat) => {
       const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
@@ -327,7 +330,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
       }, (it, sx, sy) => placeLabel(grid, z, it, sx, sy), textW, atlasLakes);
     }
     // towns last, biggest first, so they never push out cities or sights
-    if (towns && z >= 6.2) {
+    if (towns && z >= 6.8) {
       const x0 = (-ox - 100 - T.x) / T.k, x1 = (W + ox + 100 - T.x) / T.k;
       const y0 = (-oy - 20 - T.y) / T.k, y1 = (H + oy + 20 - T.y) / T.k;
       const cand = towns.query(x0, x1, y0, y1).filter((it) => z >= it.mz).sort((a, b) => b.pop - a.pop);
@@ -339,6 +342,8 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
   }
   function placeLabel(grid, z, it, sx, sy) {
     const s = STYLE[it.st];
+    const spread = SPREAD[it.st];
+    if (spread && dots.some(([dx, dy]) => (dx - sx) ** 2 + (dy - sy) ** 2 < spread * spread)) return false;   // keep towns apart
     const t = s.upper ? (it.up ||= it.t.toUpperCase()) : it.t;
     const font = (it.font || s.font)(z), ls = it.ls ?? s.ls ?? 0;
     const tw = textW(font, ls, t), th = (it.size || s.size) + 2;
@@ -362,6 +367,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     drawSymbol(s.sym, sx, sy);
     text(t, align === "left" ? sx + r + 3 : sx - r - 3, sy, font, C[s.color], ls, align);
     placed.push({ it, sx, sy, box });
+    if (it.st === "city" || it.st === "town" || it.st === "capital") dots.push([sx, sy]);
     return true;
   }
 
@@ -803,7 +809,10 @@ export function drawContourText(ctx, spots, color) {
 
 // ---- towns and villages (GeoNames, population ≥ 1000) — shown only when zoomed in, from a grid index ----
 // zoom at which a town of this size may appear (smaller towns need a closer view)
-export const townZoom = (pop) => (pop >= 50000 ? 6.2 : pop >= 15000 ? 6.9 : pop >= 5000 ? 7.6 : pop >= 2000 ? 8.2 : 8.8);
+export const townZoom = (pop) => (pop >= 50000 ? 6.8 : pop >= 15000 ? 7.8 : pop >= 5000 ? 8.8 : pop >= 2000 ? 9.8 : 10.8);
+// minimum distance (px) from a city or town label's dot to any other city/town already placed:
+// in crowded regions only the bigger places (placed first) show until you zoom in
+export const SPREAD = { city: 46, town: 64 };
 const fold = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 export class PointIndex {
   constructor(cell) { this.cell = cell; this.m = new Map(); }
@@ -892,7 +901,7 @@ export function buildLabelItems(L, projection, areaByA3) {
     const major = mz <= 2;
     add(n, "region", lon, lat, Math.max(3, mz + 0.8), 8, { kind, font: fontOf(0, major ? 13 : 11.5, true), ls: major ? 2 : 1, size: major ? 13 : 11.5 });
   }
-  for (const [n, iso, pop, lon, lat, mz, cap] of L.cities) {
+  for (const [n, iso, pop, lon, lat, mz, cap] of [...L.cities].sort((a, b) => b[2] - a[2])) {   // biggest first
     if (cap) continue;
     const px = pop >= 2e6 ? 12.5 : pop >= 3e5 ? 12 : 11;
     add(n, "city", lon, lat, Math.max(3.8, mz - 0.2), 99, { kind: "city", iso, pop, font: barlow(400, px), size: px });

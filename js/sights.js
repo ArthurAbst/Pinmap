@@ -48,12 +48,18 @@ export function placeSights(list, z, toScreen, { ctx, grid, text, textW, C, W, H
     if (x < -size || y < 60 || x > W + size || y > H + size) continue;
     const ink = img(s, C.sight), halo = img(s, C["label-halo"]);
     if (!ink || !halo) continue;
-    const icon = [x - r, y - r, size, size];
-    if (!fits(icon) || !grid.free(icon, 2)) continue;
+    // on the spot if free; otherwise just left of it or just below (a city label is usually to the right)
+    let icon = null;
+    for (const [ox, oy] of [[0, 0], [-r - 10, 0], [0, r + 10], [0, -r - 10], [-r - 8, r + 8]]) {
+      const b = [x + ox - r, y + oy - r, size, size];
+      if (fits(b) && grid.free(b, 2)) { icon = b; break; }
+    }
+    if (!icon) continue;
     grid.add(icon);
-    for (const [dx, dy] of RING) ctx.drawImage(halo, x - r + dx * 1.8, y - r + dy * 1.8, size, size);   // light outline
-    ctx.drawImage(ink, x - r, y - r, size, size);
-    hits.push({ s, box: [x - r - 4, y - r - 4, size + 8, size + 8] });   // no caption: the name shows on tap
+    const [ix, iy] = icon;
+    for (const [dx, dy] of RING) ctx.drawImage(halo, ix + dx * 1.8, iy + dy * 1.8, size, size);   // light outline
+    ctx.drawImage(ink, ix, iy, size, size);
+    hits.push({ s, box: [ix - 4, iy - 4, size + 8, size + 8] });   // no caption: the name shows on tap
   }
   return hits;
 }
