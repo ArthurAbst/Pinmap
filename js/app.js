@@ -1,15 +1,15 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261130100452";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130100452";
-import * as store from "./store.js?v=20261130100452";
-import * as sync from "./sync.js?v=20261130100452";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130100452";
-import { waters, heights, OCEANS } from "./stats.js?v=20261130100452";
-import { createRelief } from "./relief.js?v=20261130100452";
-import { createLakes, searchLakes } from "./lakes.js?v=20261130100452";
-import { SIGHTS, onSightIcons } from "./sights.js?v=20261130100452";
-import { createGlobe } from "./globe.js?v=20261130100452";
+import { createMap } from "./map.js?v=20261130124126";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130124126";
+import * as store from "./store.js?v=20261130124126";
+import * as sync from "./sync.js?v=20261130124126";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130124126";
+import { waters, heights, OCEANS } from "./stats.js?v=20261130124126";
+import { createRelief } from "./relief.js?v=20261130124126";
+import { createLakes, searchLakes } from "./lakes.js?v=20261130124126";
+import { SIGHTS, onSightIcons } from "./sights.js?v=20261130124126";
+import { createGlobe } from "./globe.js?v=20261130124126";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1237,14 +1237,15 @@ async function showPeek(id, pinned) {
   peek.urls.forEach((u) => URL.revokeObjectURL(u));
   peek.photos = photos;
   peek.place = p;
-  peek.urls = [];
+  peek.urls = []; peek.full = new Set();
   $("#pkTrack").innerHTML = loopOrder(photos.length).map((i) => `<button class="pk-slide" data-i="${i}" aria-label="Open photo ${i + 1}"><img alt=""></button>`).join("");
   photos.forEach(async (ph, i) => {
+    if (ph.blob) peek.full.add(ph.id);                      // already full size
     const u = await photoURL(ph, ph.blob ? "blob" : "thumb");
     if (!u) return;
     if (peek.id !== id) return URL.revokeObjectURL(u);
     peek.urls.push(u);
-    document.querySelectorAll(`#pkTrack [data-i="${i}"] img`).forEach((img) => { img.src = u; });
+    document.querySelectorAll(`#pkTrack [data-i="${i}"] img`).forEach((img) => { if (!img.dataset.full) img.src = u; });
   });
   $("#pkPhotos").hidden = !photos.length;
   $("#pkEmpty").hidden = !!photos.length;
@@ -1272,7 +1273,25 @@ function positionPeek() {
   el.style.left = left + "px"; el.style.top = Math.min(innerHeight - h - 12, top) + "px";
 }
 // counter + caption for the photo on screen: its trip (or the month it was taken), and the country
+// the preview starts from thumbnails (fast); the photo on screen, and the next one, are swapped for the
+// full-size image so a large preview isn't pixelated (on a computer the preview is ~580 px wide)
+async function peekFull(i) {
+  const n = peek.photos.length; if (!n) return;
+  for (const k of [i, (i + 1) % n]) {
+    const ph = peek.photos[k], id = peek.id;
+    if (!ph || (peek.full ||= new Set()).has(ph.id)) continue;
+    peek.full.add(ph.id);
+    const u = await photoURL(ph, "blob");
+    if (!u) continue;
+    if (peek.id !== id) { URL.revokeObjectURL(u); continue; }
+    peek.urls.push(u);
+    const im = new Image();
+    im.onload = () => document.querySelectorAll(`#pkTrack [data-i="${k}"] img`).forEach((img) => { img.src = u; img.dataset.full = "1"; });
+    im.src = u;
+  }
+}
 function updatePeekCount(i = 0) {
+  peekFull(i);
   const n = peek.photos.length, p = peek.place, ph = peek.photos[i];
   $("#pkCount").textContent = n > 1 ? `${i + 1} / ${n}` : n === 1 ? "1 photo" : "";
   if (!p || !ph) return;
