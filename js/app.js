@@ -1,15 +1,15 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261130100000";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130100000";
-import * as store from "./store.js?v=20261130100000";
-import * as sync from "./sync.js?v=20261130100000";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130100000";
-import { waters, heights, OCEANS } from "./stats.js?v=20261130100000";
-import { createRelief } from "./relief.js?v=20261130100000";
-import { createLakes, searchLakes } from "./lakes.js?v=20261130100000";
-import { SIGHTS, onSightIcons } from "./sights.js?v=20261130100000";
-import { createGlobe } from "./globe.js?v=20261130100000";
+import { createMap } from "./map.js?v=20261130100452";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130100452";
+import * as store from "./store.js?v=20261130100452";
+import * as sync from "./sync.js?v=20261130100452";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130100452";
+import { waters, heights, OCEANS } from "./stats.js?v=20261130100452";
+import { createRelief } from "./relief.js?v=20261130100452";
+import { createLakes, searchLakes } from "./lakes.js?v=20261130100452";
+import { SIGHTS, onSightIcons } from "./sights.js?v=20261130100452";
+import { createGlobe } from "./globe.js?v=20261130100452";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1071,10 +1071,9 @@ function openLightbox(photos, i, placeId = null) {
     track.querySelectorAll(`[data-i="${j}"] img`).forEach((img) => { img.src = u; });
   });
   $("#lightbox").hidden = false;
-  // on phones, hide the browser's own bars too (needs the tap that opened the viewer)
-  if (isPhone() && $("#lightbox").requestFullscreen && !document.fullscreenElement) {
-    $("#lightbox").requestFullscreen({ navigationUI: "hide" }).catch(() => {});
-  }
+  // no Fullscreen API (Chrome would show its "to exit full screen…" notice every time); instead the
+  // phone's back gesture closes the viewer, through a history entry of its own
+  if (history.state?.lb !== 1) history.pushState({ lb: 1 }, "");
   $("#lbPrev").hidden = $("#lbNext").hidden = photos.length < 2;
   zmReset();
   loopTrack(track, photos.length, i, (k) => { if (k !== lb.idx) zmReset(); lb.idx = k; syncLbTrip(); });
@@ -1091,16 +1090,16 @@ $("#lbTrip").addEventListener("change", async () => {
   toast($("#lbTrip").value === "none" ? "Photo moved to Other photos" : `Photo moved to ${$("#lbTrip").selectedOptions[0].text}`);
   if (state.current === lb.placeId) renderTrips();
 });
-// leaving full screen (e.g. the phone's back gesture) also closes the viewer
-document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && !$("#lightbox").hidden) closeLightbox(); });
-function closeLightbox() {
+// back gesture / button: closes the viewer instead of leaving the page
+addEventListener("popstate", () => { if (!$("#lightbox").hidden) closeLightbox(true); });
+function closeLightbox(fromHistory) {
   zmReset();
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (!fromHistory && history.state?.lb === 1) history.back();
   $("#lightbox").hidden = true; $("#lbTrack")._off?.(); $("#lbTrack").innerHTML = ""; lbURLs.forEach((u) => URL.revokeObjectURL(u)); lbURLs = []; }
 function lbStep(d) { zmReset(); stepTrack($("#lbTrack"), d); }
 $("#lbPrev").addEventListener("click", () => lbStep(-1));
 $("#lbNext").addEventListener("click", () => lbStep(1));
-$("#lbClose").addEventListener("click", closeLightbox);
+$("#lbClose").addEventListener("click", () => closeLightbox());
 
 // ---- zoom in the viewer: pinch or double-tap on phones, wheel or double-click with a mouse;
 // while zoomed in, one finger (or the mouse) moves the photo instead of flipping to the next one
