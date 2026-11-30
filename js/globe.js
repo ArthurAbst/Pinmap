@@ -8,8 +8,9 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130073126";
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261130073126";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130073705";
+import { placeSights } from "./sights.js?v=20261130073705";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261130073705";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -340,6 +341,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     ctx.restore();
     drawContourText(ctx, contourSpots, C["contour-label"]);
   }
+  let sights = [], sightHits = [];
   function drawLabels(grid, z) {
     placed = [];
     for (const sp of contourSpots) grid.add(sp.box);          // other labels keep clear of contour heights
@@ -349,6 +351,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
       .every(([px, py]) => (px - cx) ** 2 + (py - cy) ** 2 < r2);
     const budget = interacting ? 140 : 1e9;   // fewer labels while spinning
     let n = 0;
+    sightHits = placeSights(sights, z, (lon, lat) => sxy(lon, lat, 0.03), { ctx, grid, text, textW, C, W, H, fits: inDisc });
     const all = userLabels.length ? userLabels.concat(items) : items;
     for (const it of all) {
       if (z < it.mz || z > it.xz) continue;
@@ -552,6 +555,8 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
       schedule();
     },
     setVisited(set) { visited = set; schedule(); },
+    setSights(list) { sights = list; schedule(); },
+    sightAt(x, y) { return sightHits.find(({ box: [bx, by, bw, bh] }) => x >= bx && x <= bx + bw && y >= by && y <= by + bh)?.s || null; },
     reliefUpdated() { schedule(); },
     lakesUpdated() { schedule(); },
     setTowns(rows, cities) {

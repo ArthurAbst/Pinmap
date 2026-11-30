@@ -1,14 +1,15 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261130073126";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130073126";
-import * as store from "./store.js?v=20261130073126";
-import * as sync from "./sync.js?v=20261130073126";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130073126";
-import { waters, heights, OCEANS } from "./stats.js?v=20261130073126";
-import { createRelief } from "./relief.js?v=20261130073126";
-import { createLakes, searchLakes } from "./lakes.js?v=20261130073126";
-import { createGlobe } from "./globe.js?v=20261130073126";
+import { createMap } from "./map.js?v=20261130073705";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130073705";
+import * as store from "./store.js?v=20261130073705";
+import * as sync from "./sync.js?v=20261130073705";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130073705";
+import { waters, heights, OCEANS } from "./stats.js?v=20261130073705";
+import { createRelief } from "./relief.js?v=20261130073705";
+import { createLakes, searchLakes } from "./lakes.js?v=20261130073705";
+import { SIGHTS } from "./sights.js?v=20261130073705";
+import { createGlobe } from "./globe.js?v=20261130073705";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -159,6 +160,7 @@ function refresh() {
   const list = [...state.places.values()];
   map.setPins(list);
   map.setVisited(new Set(list.filter((p) => p.a3).map((p) => p.a3)));
+  map.setSights?.(SIGHTS.filter((s) => !list.some((p) => km(p, s) < 3)));    // already pinned: no sketch
   $("#hint").hidden = list.length > 0 || wizOpen();
   if (!$("#list").hidden) renderList();
 }
@@ -293,6 +295,12 @@ $("#clZoom").addEventListener("click", () => {
 // ---------------- new pin popover ----------------
 function onMapClick({ x, y, lon, lat, feature }) {
   if (!$("#clist").hidden) { closeCluster(); return; }   // first tap outside just closes the list
+  // a sketched landmark: a new pin with its name, right on it
+  const sg = !wizOpen() && $("#peek").hidden && map.sightAt?.(x, y);
+  if (sg) {
+    closeResults(); closeCard();
+    return openPopover({ name: sg.name, kind: "sight", lon: sg.lon, lat: sg.lat, country: map.countryAt(sg.lon, sg.lat), countryName: sg.country, source: "sight" });
+  }
   if (wizOpen()) return wizChoose({ name: feature ? feature.name || feature.t : "", kind: feature ? feature.kind : "", lon, lat });
   if (!$("#peek").hidden) { hidePeek(); return; }   // first tap outside just closes the preview
   const country = map.countryAt(lon, lat);

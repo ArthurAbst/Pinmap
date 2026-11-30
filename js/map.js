@@ -9,8 +9,9 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261130073126";
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130073126";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261130073705";
+import { placeSights } from "./sights.js?v=20261130073705";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130073705";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -18,7 +19,7 @@ const CELL = 50;                       // geometry chunk size in world units
 const MARGIN = 0.3;                    // snapshot margin around the viewport (fraction)
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 export const COLOR_VARS = ["desk", "water", "land", "visited", "coast", "border", "admin1", "river", "grat",
-  "label", "label-soft", "label-water", "label-phys", "label-halo", "landmark", "pin-label", "accent", "contour", "contour-label"];
+  "label", "label-soft", "label-water", "label-phys", "label-halo", "landmark", "pin-label", "accent", "contour", "contour-label", "sight"];
 
 export function createMap(canvas, { world50, labels, initialView, relief, lakes }) {
   const projection = d3.geoNaturalEarth1().fitWidth(W0, { type: "Sphere" }).precision(0.2);
@@ -302,9 +303,13 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     G.fillStyle = color; G.fillText(t, x, y);
   }
 
+  let sights = [], sightHits = [];
   function drawLabels(grid, z, ox, oy) {
     placed = [];
     for (const sp of contourSpots) grid.add(sp.box);          // other labels keep clear of contour heights
+    sightHits = placeSights(sights, z, (lon, lat) => {
+      const p = projection([lon, lat]); return p ? [T.k * p[0] + T.x, T.k * p[1] + T.y] : null;
+    }, { ctx: G, grid, text, textW, C, W, H });
     const all = userLabels.length ? userLabels.concat(items) : items;
     for (const it of all) {
       if (z < it.mz || z > it.xz) continue;
@@ -528,6 +533,8 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
       invalidate();
     },
     setVisited(set) { visited = set; invalidate(); },
+    setSights(list) { sights = list; invalidate(); },
+    sightAt(x, y) { return sightHits.find(({ box: [bx, by, bw, bh] }) => x >= bx && x <= bx + bw && y >= by && y <= by + bh)?.s || null; },
     reliefUpdated() { invalidate(); },
     lakesUpdated() { invalidate(); },
     setTowns(rows, cities) {

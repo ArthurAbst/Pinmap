@@ -22,6 +22,7 @@ LAYOUT: map fills the screen; floating search bar on top; side sheets (bottom sh
   --label-phys:light-dark(#7a5a34,#c9a67a);
   --contour:light-dark(#b08a5a,#8a7558);
   --contour-label:light-dark(#96724a,#a08a6c);
+  --sight:light-dark(#5a4024,#e2c9a2);
   --label-halo:light-dark(rgba(253,253,251,.9),rgba(15,30,42,.85));
   --landmark:light-dark(#2f7d4f,#6cc993);
   --pin-visited:#d8312b;
