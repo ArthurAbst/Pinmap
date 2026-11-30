@@ -2,8 +2,8 @@
 // when zoomed in to a region. The icon sits centred on the exact spot, so it stays in the right
 // country. Tapping one starts a new pin with the landmark's name; a landmark you've already pinned
 // (within ~3 km) isn't drawn.
-// Icons (data/sights.json): MingCute (Apache 2.0, github.com/Richard9394/MingCute) and
-// game-icons.net (CC BY 3.0, by Lorc, Delapouite & contributors), via Iconify.
+// Icons (data/sights.json), via Iconify: MingCute (Apache 2.0), Hugeicons and IconOven (MIT),
+// game-icons.net (CC BY 3.0, by Lorc, Delapouite & contributors), Font Awesome (CC BY 4.0).
 
 export const SIGHT_Z = 6.3;
 export const SIGHTS = [];
