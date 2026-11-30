@@ -1,15 +1,15 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261130073705";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130073705";
-import * as store from "./store.js?v=20261130073705";
-import * as sync from "./sync.js?v=20261130073705";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130073705";
-import { waters, heights, OCEANS } from "./stats.js?v=20261130073705";
-import { createRelief } from "./relief.js?v=20261130073705";
-import { createLakes, searchLakes } from "./lakes.js?v=20261130073705";
-import { SIGHTS } from "./sights.js?v=20261130073705";
-import { createGlobe } from "./globe.js?v=20261130073705";
+import { createMap } from "./map.js?v=20261130090005";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130090005";
+import * as store from "./store.js?v=20261130090005";
+import * as sync from "./sync.js?v=20261130090005";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130090005";
+import { waters, heights, OCEANS } from "./stats.js?v=20261130090005";
+import { createRelief } from "./relief.js?v=20261130090005";
+import { createLakes, searchLakes } from "./lakes.js?v=20261130090005";
+import { SIGHTS, onSightIcons } from "./sights.js?v=20261130090005";
+import { createGlobe } from "./globe.js?v=20261130090005";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -57,6 +57,7 @@ const mode = (() => { try { return localStorage.getItem(MODE_KEY) === "flat" ? "
   map.on("mapclick", onMapClick);
   map.on("pin", onPinClick);
   map.on("cluster", openCluster);
+  onSightIcons(() => refresh());
   map.on("hover", onHover);
   map.on("move", () => { positionPopover(); positionPeek(); placeCluster(); });
   map.on("needDetail", loadDetail);
