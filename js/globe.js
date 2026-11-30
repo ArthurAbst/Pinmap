@@ -8,9 +8,9 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130124405";
-import { placeSights } from "./sights.js?v=20261130124405";
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, SPREAD, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261130124405";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130124732";
+import { placeSights } from "./sights.js?v=20261130124732";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, SPREAD, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261130124732";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -666,7 +666,7 @@ function buildLayers(w, withAdmin) {
   return {
     land: chunk(all), byA3,
     coast: chunk(parts(topojson.mesh(w, o.countries, (a, b) => a === b)), 6),
-    borders: chunk(parts(topojson.mesh(w, o.countries, (a, b) => a !== b)), 6),
+    borders: chunk(parts(topojson.mesh(w, o.countries, (a, b) => a !== b && a.properties?.a3 !== b.properties?.a3)), 6),
     lakes: chunk(topojson.feature(w, o.lakes).features.flatMap((f) => parts(f.geometry))),
     rivers: [...riverG.entries()].sort((a, b) => a[0] - b[0]).map(([r, gs]) => [r, chunk(gs, 6)]),
     admin1: withAdmin && o.admin1 ? chunk(parts(topojson.mesh(w, o.admin1)), 6) : [],

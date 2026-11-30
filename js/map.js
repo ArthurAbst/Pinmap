@@ -9,9 +9,9 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261130124405";
-import { placeSights } from "./sights.js?v=20261130124405";
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130124405";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261130124732";
+import { placeSights } from "./sights.js?v=20261130124732";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130124732";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -637,7 +637,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     return {
       land: chunk(all), byA3,
       coast: chunk(parts(topojson.mesh(w, o.countries, (a, b) => a === b))),
-      borders: chunk(parts(topojson.mesh(w, o.countries, (a, b) => a !== b))),
+      borders: chunk(parts(topojson.mesh(w, o.countries, (a, b) => a !== b && a.properties?.a3 !== b.properties?.a3))),
       lakes: chunk(topojson.feature(w, o.lakes).features.flatMap((f) => parts(f.geometry))),
       rivers: [...riverGeoms.entries()].sort((a, b) => a[0] - b[0]).map(([r, gs]) => [r, chunk(gs)]),
       admin1: withAdmin && o.admin1 ? chunk(parts(topojson.mesh(w, o.admin1))) : [],

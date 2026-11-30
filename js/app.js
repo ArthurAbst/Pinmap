@@ -1,15 +1,15 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261130124405";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130124405";
-import * as store from "./store.js?v=20261130124405";
-import * as sync from "./sync.js?v=20261130124405";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130124405";
-import { waters, heights, OCEANS } from "./stats.js?v=20261130124405";
-import { createRelief } from "./relief.js?v=20261130124405";
-import { createLakes, searchLakes } from "./lakes.js?v=20261130124405";
-import { SIGHTS, onSightIcons } from "./sights.js?v=20261130124405";
-import { createGlobe } from "./globe.js?v=20261130124405";
+import { createMap } from "./map.js?v=20261130124732";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130124732";
+import * as store from "./store.js?v=20261130124732";
+import * as sync from "./sync.js?v=20261130124732";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130124732";
+import { waters, heights, OCEANS } from "./stats.js?v=20261130124732";
+import { createRelief } from "./relief.js?v=20261130124732";
+import { createLakes, searchLakes } from "./lakes.js?v=20261130124732";
+import { SIGHTS, onSightIcons } from "./sights.js?v=20261130124732";
+import { createGlobe } from "./globe.js?v=20261130124732";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,6 +26,17 @@ let map, search;
 // view mode: "globe" (default) or "flat"
 const MODE_KEY = "pinmap:mode";
 const mode = (() => { try { return localStorage.getItem(MODE_KEY) === "flat" ? "flat" : "globe"; } catch { return "globe"; } })();
+
+// Natural Earth draws a few special zones as countries of their own. The Baikonur Cosmodrome is
+// Kazakhstan's territory (leased to Russia), so it's drawn, filled and named as part of Kazakhstan.
+const HOST = { KAB: ["KAZ", "KZ", "Kazakhstan"] };
+function hostZones(topo) {
+  for (const g of topo.objects.countries?.geometries || []) {
+    const h = HOST[g.properties?.a3];
+    if (h) Object.assign(g.properties, { a3: h[0], iso: h[1], name: h[2] });
+  }
+  return topo;
+}
 
 (async function boot() {
   const [world50, labels, persistent, world110] = await Promise.all([
@@ -75,7 +86,7 @@ const mode = (() => { try { return localStorage.getItem(MODE_KEY) === "flat" ? "
 function loadDetail() {
   if (loadDetail.started) return;
   loadDetail.started = true; map.markDetailLoading();
-  fetch("data/world10.json").then((r) => r.json()).then((w) => map.setDetail(w)).catch(() => {});
+  fetch("data/world10.json").then((r) => r.json()).then((w) => map.setDetail(hostZones(w))).catch(() => {});
 }
 
 // another device changed something: reload the local copy and redraw what's open
