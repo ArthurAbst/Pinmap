@@ -13,7 +13,12 @@ let poke = 0;
 const changed = () => { if (!poke) poke = setTimeout(() => { poke = 0; listeners.forEach((f) => f()); }, 60); };
 export const onSightIcons = (f) => listeners.add(f);
 
-fetch("data/sights.json").then((r) => r.json()).then((list) => { SIGHTS.push(...list); changed(); }).catch(() => {});
+// one landmark per city: of two closer than 25 km, the one listed first stays
+const near = (a, b) => Math.hypot((a.lon - b.lon) * 111.32 * Math.cos((a.lat * Math.PI) / 180), (a.lat - b.lat) * 110.57) < 25;
+fetch("data/sights.json").then((r) => r.json()).then((list) => {
+  for (const s of list) if (!SIGHTS.some((o) => near(o, s))) SIGHTS.push(s);
+  changed();
+}).catch(() => {});
 
 // one image per icon and colour, built from the icon's SVG with currentColor set
 const imgs = new Map();
