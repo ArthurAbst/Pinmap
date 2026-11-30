@@ -12,12 +12,13 @@ islands), ring = [x0, y0, dx1, dy1, ...] in integer units of q degrees, deltas a
 Lakes the map already draws from Natural Earth (and anything over 500 km², like the Caspian) are left
 out, so shores are never drawn twice.
 
-Usage: python3 scripts/build_lakes.py path/to/map.geo.json [natural-earth-lakes.geojson]   (needs shapely)
+Usage: python3 scripts/build_lakes.py map.geo.json [natural-earth-lakes.geojson] [countries.geojson]   (needs shapely)
 """
 import json, math, os, sys
 from collections import defaultdict
 from shapely.geometry import Polygon, shape as to_shape
 from shapely.strtree import STRtree
+from shapely.prepared import prep
 
 SRC = sys.argv[1]
 OUT = os.path.join(os.path.dirname(__file__), "..", "data", "lakes")
@@ -59,6 +60,32 @@ def main():
                 g = to_shape(f["geometry"])
                 ne.append(g if g.is_valid else g.buffer(0))
     tree = STRtree(ne) if ne else None
+    # land (country shapes): a lake must lie on land — pieces of seas cut into chunks are dropped
+    land = []
+    if len(sys.argv) > 3:
+        for f in json.load(open(sys.argv[3]))["features"]:
+            if f.get("geometry"):
+                g = to_shape(f["geometry"])
+                land.append(g if g.is_valid else g.buffer(0))
+    ltree = STRtree(land) if land else None
+    lprep = [prep(g) for g in land]
+
+    def on_land(sh):
+        if ltree is None:
+            return True
+        a = sh.area
+        if a <= 0:
+            return True
+        cand = ltree.query(sh)
+        if any(lprep[i].contains(sh) for i in cand):     # the usual case, and fast
+            return True
+        if not sh.is_valid:
+            sh = sh.buffer(0)
+        try:
+            inside = sum(land[i].intersection(sh).area for i in cand)
+        except Exception:
+            return True                      # can't tell: keep it
+        return inside >= 0.8 * a
     skipped = 0
     os.makedirs(OUT, exist_ok=True)
     index = {}
@@ -75,7 +102,7 @@ def main():
             shape = Polygon(p[0], p[1:]).simplify(tol, preserve_topology=True)
             if shape.is_empty or shape.geom_type != "Polygon":
                 continue
-            if tree is not None and any(ne[i].intersects(shape) for i in tree.query(shape)):
+            if (tree is not None and any(ne[i].intersects(shape) for i in tree.query(shape))) or not on_land(shape):
                 skipped += 1
                 continue
             rings = [enc(list(shape.exterior.coords), q)] + [enc(list(r.coords), q) for r in shape.interiors]

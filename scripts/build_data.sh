@@ -37,4 +37,4 @@ python3 scripts/build_labels.py raw data tools
 python3 scripts/build_marine.py raw/ne_10m_geography_marine_polys.geojson data/marine.json   # needs: pip install shapely
 # small lakes from OpenStreetMap, in on-demand cells (needs: pip install shapely)
 (cd tools && npm i @geo-maps/earth-lakes-10m >/dev/null)
-python3 scripts/build_lakes.py tools/node_modules/@geo-maps/earth-lakes-10m/map.geo.json raw/lakes_all.geojson
+python3 scripts/build_lakes.py tools/node_modules/@geo-maps/earth-lakes-10m/map.geo.json raw/lakes_all.geojson raw/ne_10m_admin_0_countries.geojson
