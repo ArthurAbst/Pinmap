@@ -8,8 +8,8 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129161247";
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261129161247";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130071101";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261130071101";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -277,7 +277,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     if (!lakes || z < LAKES_MID_Z) return;
     front();
     const clon = -rot[0], clat = -rot[1];
-    const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) / RAD + 0.2;
+    const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) / RAD * 1.05;
     const lat0 = Math.max(-89, clat - a), lat1 = Math.min(89, clat + a);
     const wl = Math.min(180, a / Math.cos(Math.min(89, Math.max(Math.abs(lat0), Math.abs(lat1))) * RAD));
     const bbox = [clon - wl, lat0, clon + wl, lat1];
@@ -316,7 +316,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     if (!relief || z < RELIEF_MIN_ZOOM) return;
     front();
     const clon = -rot[0], clat = -rot[1];
-    const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) / RAD + 0.3;
+    const a = (Math.hypot(W, H) / 2 >= R ? Math.PI / 2 : Math.asin(Math.hypot(W, H) / 2 / R)) / RAD * 1.05;
     const lat0 = Math.max(-85, clat - a), lat1 = Math.min(85, clat + a);
     const wl = Math.min(180, a / Math.cos(Math.min(89, Math.max(Math.abs(lat0), Math.abs(lat1))) * RAD));
     const view = { bbox: [clon - wl, lat0, clon + wl, lat1], kmPerPx: 6371 / R, lat: Math.max(-80, Math.min(80, clat)) };
@@ -361,7 +361,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     if (reliefView && !interacting) placePeaks(reliefPeakItems(relief.peaks(reliefView), atlasPeaks), z,
       (lon, lat) => sxy(lon, lat, 0.06), (it, sx, sy) => placeLabel(grid, z, it, sx, sy, inDisc), W, H);
     if (lakes && z >= LAKES_NAME_Z && !interacting) {
-      const clon = -rot[0], clat = -rot[1], a = Math.asin(Math.min(1, Math.hypot(W, H) / 2 / R)) / RAD + 0.1;
+      const clon = -rot[0], clat = -rot[1], a = Math.asin(Math.min(1, Math.hypot(W, H) / 2 / R)) / RAD * 1.05;
       const wl = Math.min(180, a / Math.cos(Math.min(89, Math.abs(clat) + a) * RAD));
       placeLakeNames(lakes, { bbox: [clon - wl, clat - a, clon + wl, clat + a], z }, z, (lon, lat) => sxy(lon, lat, 0.02),
         (it, sx, sy) => placeLabel(grid, z, it, sx, sy, inDisc), textW, atlasLakes);

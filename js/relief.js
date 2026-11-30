@@ -266,11 +266,16 @@ export function createRelief(onUpdate) {
    */
   function sets({ bbox, kmPerPx, lat }) {
     tick++;
-    const step = stepFor(kmPerPx), z = tileZoom(kmPerPx, lat), n = 2 ** z;
-    const x0 = Math.floor(tx(bbox[0], z)), x1 = Math.floor(tx(bbox[2], z) - 1e-9);
-    const y0 = Math.max(0, Math.floor(ty(bbox[3], z))), y1 = Math.min(n - 1, Math.floor(ty(bbox[1], z)));
+    const step = stepFor(kmPerPx);
+    let z = tileZoom(kmPerPx, lat), n, x0, x1, y0, y1;
+    // a coarser level rather than nothing if the view would need too many tiles
+    for (;; z--) {
+      n = 2 ** z;
+      x0 = Math.floor(tx(bbox[0], z)); x1 = Math.floor(tx(bbox[2], z) - 1e-9);
+      y0 = Math.max(0, Math.floor(ty(bbox[3], z))); y1 = Math.min(n - 1, Math.floor(ty(bbox[1], z)));
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 64 || z <= 1) break;
+    }
     const out = [];
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) return out;
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, order = [];
     for (let X = x0; X <= x1; X++) for (let Y = y0; Y <= y1; Y++) order.push([X, Y]);
     order.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));

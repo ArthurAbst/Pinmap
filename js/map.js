@@ -9,8 +9,8 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261129161247";
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261129161247";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261130071101";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130071101";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -146,7 +146,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
       lo0 = Math.min(lo0, ll[0]); lo1 = Math.max(lo1, ll[0]); la0 = Math.min(la0, ll[1]); la1 = Math.max(la1, ll[1]);
     }
     if (lo0 > lo1) return null;
-    const pad = Math.max(0.2, (lo1 - lo0) / 20);
+    const pad = (lo1 - lo0) / 20 + 1e-4;                      // margin in proportion to the view
     return [Math.max(-180, lo0 - pad), Math.max(-85, la0 - pad), Math.min(180, lo1 + pad), Math.min(85, la1 + pad)];
   }
   // small lakes (OpenStreetMap), Path2D per loaded cell in world units, cached
@@ -190,7 +190,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
       lo0 = Math.min(lo0, ll[0]); lo1 = Math.max(lo1, ll[0]); la0 = Math.min(la0, ll[1]); la1 = Math.max(la1, ll[1]);
     }
     if (lo0 > lo1) return;
-    const pad = Math.max(0.2, (lo1 - lo0) / 20);
+    const pad = (lo1 - lo0) / 20 + 1e-4;                      // margin in proportion to the view
     const c = projection.invert([(W / 2 - T.x) / T.k, (H / 2 - T.y) / T.k]) || [0, 0];
     const lat = Math.max(-80, Math.min(80, c[1]));
     const a = projection([c[0], lat]), b = projection([c[0], lat + 0.05]);
