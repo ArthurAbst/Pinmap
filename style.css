@@ -389,3 +389,5 @@ body.wizard-on .search{visibility:hidden}
 .mp-card .pk-head b{font-size:17px}
 .mp-card .pk-notes{-webkit-line-clamp:2}
 @media (max-width:700px){.peek.multi{max-height:70vh}}
+/* footnote under the statistics (not the map's attribution line, which is pinned to a corner) */
+.st-credit{margin:14px 4px 6px;font-size:12px;line-height:1.4;color:var(--ink-soft)}

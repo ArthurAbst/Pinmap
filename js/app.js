@@ -1,15 +1,15 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261130124126";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130124126";
-import * as store from "./store.js?v=20261130124126";
-import * as sync from "./sync.js?v=20261130124126";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130124126";
-import { waters, heights, OCEANS } from "./stats.js?v=20261130124126";
-import { createRelief } from "./relief.js?v=20261130124126";
-import { createLakes, searchLakes } from "./lakes.js?v=20261130124126";
-import { SIGHTS, onSightIcons } from "./sights.js?v=20261130124126";
-import { createGlobe } from "./globe.js?v=20261130124126";
+import { createMap } from "./map.js?v=20261130124405";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261130124405";
+import * as store from "./store.js?v=20261130124405";
+import * as sync from "./sync.js?v=20261130124405";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261130124405";
+import { waters, heights, OCEANS } from "./stats.js?v=20261130124405";
+import { createRelief } from "./relief.js?v=20261130124405";
+import { createLakes, searchLakes } from "./lakes.js?v=20261130124405";
+import { SIGHTS, onSightIcons } from "./sights.js?v=20261130124405";
+import { createGlobe } from "./globe.js?v=20261130124405";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1343,7 +1343,7 @@ async function statsHTML(st) {
     html += `<div class="country-h"><span>Seas</span><span>${seas.length}</span></div>`
       + (seas.length ? seas.map((s) => waterRow(s, w.seas.get(s))).join("") : `<p class="empty">None yet.</p>`);
   }
-  return html + `<p class="credit">A sea or ocean counts if a place is on it or within 10 km of its shore. Heights: Copernicus DEM via Open-Meteo. Seas: Natural Earth.</p>`;
+  return html + `<p class="st-credit">A sea or ocean counts if a place is on it or within 10 km of its shore. Heights: Copernicus DEM via Open-Meteo. Seas: Natural Earth.</p>`;
 }
 async function renderList() {
   const st = await listStats();
