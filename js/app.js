@@ -1,15 +1,16 @@
 // Pinmap — app wiring: map, search, pins, place cards, photos, photo import, backup.
 /* global exifr */
-import { createMap } from "./map.js?v=20261208115938";
-import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261208115938";
-import * as store from "./store.js?v=20261208115938";
-import * as sync from "./sync.js?v=20261208115938";
-import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261208115938";
-import { waters, heights, OCEANS } from "./stats.js?v=20261208115938";
-import { createRelief } from "./relief.js?v=20261208115938";
-import { createLakes, searchLakes } from "./lakes.js?v=20261208115938";
-import { SIGHTS, onSightIcons } from "./sights.js?v=20261208115938";
-import { createGlobe } from "./globe.js?v=20261208115938";
+import { createMap } from "./map.js?v=20261208162554";
+import { createSearch, searchOnline, searchAround, kindLabel, zoomFor, norm } from "./search.js?v=20261208162554";
+import * as store from "./store.js?v=20261208162554";
+import * as sync from "./sync.js?v=20261208162554";
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js?v=20261208162554";
+import { waters, heights, OCEANS } from "./stats.js?v=20261208162554";
+import { createRelief } from "./relief.js?v=20261208162554";
+import { createLakes, searchLakes } from "./lakes.js?v=20261208162554";
+import { SIGHTS, onSightIcons } from "./sights.js?v=20261208162554";
+import { fingerprint, sameShot } from "./dupes.js?v=20261208162554";
+import { createGlobe } from "./globe.js?v=20261208162554";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -746,9 +747,10 @@ $("#cTrips").addEventListener("click", async (e) => {
 $("#cFiles").addEventListener("change", async (e) => {
   const files = [...e.target.files]; e.target.value = "";
   if (!state.current || !files.length) return;
-  const metas = await readPhotos(files);
-  await attachGroup({ files: metas, visits: visitsOf(metas) }, state.current, addTo);
-  addTo = null;
+  const to = addTo; addTo = null;
+  const metas = await skipDuplicates(await readPhotos(files));
+  if (!metas.length) return;
+  await attachGroup({ files: metas, visits: visitsOf(metas) }, state.current, to);
 });
 // drop photos on a trip → that trip; anywhere else in the card → by date
 const cardDrop = $("#cTrips");
@@ -759,7 +761,8 @@ cardDrop.addEventListener("drop", async (e) => {
   const sec = e.target.closest("[data-v]"); sec?.classList.remove("dragover");
   const files = [...e.dataTransfer.files].filter(isImage);
   if (!state.current || !files.length) return;
-  const metas = await readPhotos(files);
+  const metas = await skipDuplicates(await readPhotos(files));
+  if (!metas.length) return;
   await attachGroup({ files: metas, visits: visitsOf(metas) }, state.current, sec?.dataset.v || null);
 });
 
@@ -787,7 +790,7 @@ async function readPhotos(files) {
       const dt = d && (d.DateTimeOriginal || d.CreateDate || d.ModifyDate);
       if (dt instanceof Date && !isNaN(dt)) m.date = dt;
     } catch { /* no EXIF */ }
-    try { [m.thumb] = await resizeImage(file, 480, 0.8); } catch { m.broken = true; }
+    try { const [t, w, h] = await resizeImage(file, 480, 0.8); m.thumb = t; m.ratio = w / h; m.fp = await fingerprint(t); } catch { m.broken = true; }
     out.push(m);
   }
   return out;
@@ -798,6 +801,87 @@ function visitsOf(metas) {
   return [...seen.values()].sort((a, b) => b.y - a.y || b.m - a.m);
 }
 const km = (a, b) => Math.hypot((a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180) * 111.32, (a.lat - b.lat) * 110.57);
+
+// ---------------- the same photo added twice ----------------
+// Each new photo is compared with the photos already on the map (and with the others picked
+// at the same time). Duplicates are shown in a dialog: add them again or leave them out.
+const fpCache = new Map();
+async function savedFp(ph) {
+  if (ph.fp) return ph.fp;
+  if (fpCache.has(ph.id)) return fpCache.get(ph.id);
+  const fp = await fingerprint(ph.thumb || (await sync.fetchBlob(ph, "thumb")));
+  fpCache.set(ph.id, fp);
+  if (fp) store.putPhotoBlob(ph.id, "fp", fp).catch(() => {});   // kept on this device, no re-upload
+  return fp;
+}
+async function findDuplicates(metas) {
+  const saved = (await store.listPhotos()).map((ph) => ({ ph, takenAt: ph.takenAt ?? null, ratio: ph.w && ph.h ? ph.w / ph.h : null }));
+  const found = [];
+  metas.forEach((m, i) => { m.takenAt = m.date ? +m.date : null; });
+  for (let i = 0; i < metas.length; i++) {
+    const m = metas[i];
+    if (!m.fp) continue;
+    const earlier = metas.slice(0, i).find((o) => o.fp && !found.some((d) => d.m === o && !d.keep) && sameShot(m, o));
+    if (earlier) { found.push({ m, twin: earlier }); continue; }
+    for (const o of saved) {
+      // cheap checks first, so only plausible candidates need a fingerprint
+      if (m.takenAt != null && o.takenAt != null && Math.abs(m.takenAt - o.takenAt) > 2000) continue;
+      if (m.ratio && o.ratio && Math.abs(Math.log(m.ratio / o.ratio)) > 0.04) continue;
+      o.fp ??= await savedFp(o.ph);
+      if (sameShot(m, o)) { found.push({ m, ph: o.ph }); break; }
+    }
+  }
+  return found;
+}
+/** Resolves to the photos to add: duplicates are left out unless the user chooses to add them. */
+async function skipDuplicates(metas) {
+  let dups = [];
+  try { dups = await findDuplicates(metas); } catch (e) { console.warn("duplicate check", e); }
+  if (!dups.length) return metas;
+  const addAgain = await askDuplicates(dups, metas.length);
+  const skip = new Set(dups.filter((d) => !addAgain.has(d)).map((d) => d.m));
+  const keep = metas.filter((m) => !skip.has(m));
+  if (skip.size) toast(keep.length ? `${plural(skip.size, "photo")} already on the map — skipped` : "Photos not added: they're already on the map", 3200);
+  return keep;
+}
+function askDuplicates(dups, total) {
+  const urls = [];
+  const url = (b) => { const u = b ? URL.createObjectURL(b) : ""; if (u) urls.push(u); return u; };
+  const where = (ph) => {
+    const p = state.places.get(ph.placeId);
+    const v = p && ph.visitId && p.visits.find((x) => x.id === ph.visitId);
+    return p ? esc(p.name) + (v ? " · " + esc(fmtVisit(v)) : "") : "your map";
+  };
+  const one = dups.length === 1, rest = total - dups.length;
+  $("#dupTitle").textContent = one ? "You already have this photo" : `${dups.length} photos are already on your map`;
+  $("#dupSub").textContent = (one ? "Add it again?" : "Tick the ones to add again, the rest won't be added.")
+    + (rest ? ` The other ${plural(rest, "photo")} will be added as usual.` : "");
+  $("#dupList").innerHTML = dups.map((d, i) => `<label class="dup-row">
+      <span class="dup-pics"><img data-i="${i}" data-k="new" alt="New photo"><img data-i="${i}" data-k="old" alt="Photo already added"></span>
+      <span class="dup-where">${d.twin ? "Picked twice in this selection" : "Already in <b>" + where(d.ph) + "</b>"}</span>
+      ${one ? "" : `<input type="checkbox" data-i="${i}" aria-label="Add again">`}
+    </label>`).join("");
+  $("#dupList").querySelectorAll("img").forEach(async (img) => {
+    const d = dups[+img.dataset.i];
+    img.src = img.dataset.k === "new" ? url(d.m.thumb) : url(d.twin ? d.twin.thumb : d.ph.thumb || (await sync.fetchBlob(d.ph, "thumb")));
+  });
+  $("#dupAdd").textContent = one ? "Add anyway" : "Add all";
+  $("#dupSkip").textContent = one ? "Don't add" : "Continue";
+  $("#dup").hidden = false;
+  $("#dupSkip").focus();
+  return new Promise((resolve) => {
+    const done = (all) => {
+      const picked = new Set(all ? dups : [...$("#dupList").querySelectorAll("input:checked")].map((c) => dups[+c.dataset.i]));
+      $("#dup").hidden = true; $("#dupList").innerHTML = "";
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      $("#dupAdd").onclick = $("#dupSkip").onclick = $("#dup").onkeydown = null;
+      resolve(picked);
+    };
+    $("#dupAdd").onclick = () => done(true);
+    $("#dupSkip").onclick = () => done(false);
+    $("#dup").onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); } };
+  });
+}
 
 // ---------------- "Add photos" wizard: photos → where → when → save ----------------
 // One linear flow. While it is open, tapping the map or a pin answers "where", and the
@@ -851,7 +935,9 @@ async function wizStart(files) {
   const metas = await readPhotos(files);
   const broken = metas.filter((m) => m.broken);
   if (broken.length) toast(`${plural(broken.length, "photo")} couldn't be opened by this browser (HEIC?). Try JPEG.`, 6000);
-  wiz.groups = groupPhotos(metas.filter((m) => !m.broken));
+  const keep = await skipDuplicates(metas.filter((m) => !m.broken));
+  if (!wizOpen()) return;
+  wiz.groups = groupPhotos(keep);
   if (!wiz.groups.length) return wizClose();
   wizGroupStart();
 }
@@ -1007,7 +1093,7 @@ async function attachGroup(g, placeId, toTrip = null) {
       const [blob, w, h] = await resizeImage(f.file, 2048, 0.86);
       const thumb = f.thumb || (await resizeImage(f.file, 480, 0.8))[0];
       const visitId = toTrip || (f.date ? addVisit(p, { y: f.date.getFullYear(), m: f.date.getMonth() + 1 }).id : null);
-      await store.putPhoto({ id: store.uid(), placeId, blob, thumb, w, h, name: f.file.name, takenAt: f.date ? +f.date : null, addedAt: Date.now(), visitId });
+      await store.putPhoto({ id: store.uid(), placeId, blob, thumb, w, h, fp: f.fp || null, name: f.file.name, takenAt: f.date ? +f.date : null, addedAt: Date.now(), visitId });
     } catch { done--; }
   }
   await store.putPlace(p);

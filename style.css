@@ -391,3 +391,14 @@ body.wizard-on .search{visibility:hidden}
 @media (max-width:700px){.peek.multi{max-height:70vh}}
 /* footnote under the statistics (not the map's attribution line, which is pinned to a corner) */
 .st-credit{margin:14px 4px 6px;font-size:12px;line-height:1.4;color:var(--ink-soft)}
+
+/* the same photo added twice */
+#dup{z-index:40}
+.dup-list{display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto;margin:0 -4px;padding:0 4px}
+.dup-row{display:flex;align-items:center;gap:10px;cursor:pointer}
+.dup-pics{display:flex;gap:4px;flex:none}
+.dup-pics img{width:56px;height:56px;object-fit:cover;border-radius:8px;background:var(--line)}
+.dup-where{flex:1;font-size:14px;line-height:1.3;min-width:0}
+.dup-row input{width:22px;height:22px;flex:none;accent-color:var(--accent)}
+.dup-foot{display:flex;gap:8px;justify-content:flex-end}
+.dup-foot .btn{height:42px}

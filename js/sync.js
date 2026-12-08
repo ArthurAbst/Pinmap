@@ -6,7 +6,7 @@
 // Photo files are uploaded with their record and downloaded lazily: thumbnails in the
 // background, full-size images when someone opens them.
 /* global supabase */
-import * as store from "./store.js?v=20261208115938";
+import * as store from "./store.js?v=20261208162554";
 
 let remote = null;      // adapter: supabase or the local test fake
 let user = null;
@@ -24,7 +24,7 @@ export const getStatus = () => ({ ...status, user });
 // ---------- setup ----------
 export async function init(cfg) {
   if (cfg?.fake && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-    remote = (await import("./remote-fake.js?v=20261208115938")).createFakeRemote();
+    remote = (await import("./remote-fake.js?v=20261208162554")).createFakeRemote();
   } else if (cfg?.url && cfg?.key && window.supabase) {
     remote = supabaseRemote(cfg.url, cfg.key);
   }
@@ -95,7 +95,7 @@ const placeData = (p) => {
   for (const k of ["dirty", "deleted", "updatedAt"]) delete d[k];
   return d;
 };
-const photoData = (ph) => ({ w: ph.w, h: ph.h, name: ph.name, takenAt: ph.takenAt ?? null, addedAt: ph.addedAt, visitId: ph.visitId ?? null });
+const photoData = (ph) => ({ w: ph.w, h: ph.h, name: ph.name, takenAt: ph.takenAt ?? null, addedAt: ph.addedAt, visitId: ph.visitId ?? null, fp: ph.fp ?? null });
 const filePath = (id, kind) => `${user.id}/${id}${kind === "thumb" ? "_t" : ""}.jpg`;
 
 async function push() {

@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Barlow:wght@400;500;600&family=Spectral:ital,wght@1,400;1,500&display=swap" rel="stylesheet">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%226%22 fill=%22%23d8312b%22/%3E%3Cpath d=%22M12 14v9%22 stroke=%22%23555%22 stroke-width=%222%22/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261208115938">
+<link rel="stylesheet" href="style.css?v=20261208162554">
 </head>
 <body>
 <div class="file-inputs" aria-hidden="true">
@@ -121,6 +121,15 @@
     </form>
   </div>
 
+  <div id="dup" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dupTitle">
+    <div class="modal-card">
+      <div class="panel-head"><h2 id="dupTitle">You already have this photo</h2></div>
+      <p id="dupSub" class="meta"></p>
+      <div id="dupList" class="dup-list"></div>
+      <div class="dup-foot"><button id="dupAdd" class="btn small" type="button">Add anyway</button><button id="dupSkip" class="btn small primary" type="button">Don't add</button></div>
+    </div>
+  </div>
+
   <div id="lightbox" class="lightbox" hidden>
     <div id="lbTrack" class="lb-track"></div>
     <button id="lbPrev" class="lb-nav prev" aria-label="Previous photo">‹</button>
@@ -133,6 +142,6 @@
 <script src="vendor/topojson-client.min.js"></script>
 <script src="vendor/exifr.lite.umd.js"></script>
 <script src="vendor/supabase.js"></script>
-<script type="module" src="js/app.js?v=20261208115938"></script>
+<script type="module" src="js/app.js?v=20261208162554"></script>
 </body>
 </html>
