@@ -3,7 +3,10 @@
 // zoomed in. Natural Earth's big lakes are drawn by the map as before; these come on top.
 
 const BASE = "data/lakes/";
-export const LAKES_MID_Z = 5, LAKES_DETAIL_Z = 7.5, LAKES_NAME_Z = 10;
+export const LAKES_MID_Z = 5.5, LAKES_DETAIL_Z = 8.3, LAKES_NAME_Z = 10;
+// lakes appear by size: only the bigger ones from afar, smaller ones as you come closer (km²)
+export const LAKE_CLASSES = [100, 25, 5, 1, 0.25];
+export const lakeMin = (z) => (z < 6.5 ? 100 : z < 7.5 ? 25 : z < 8.5 ? 5 : z < 9.5 ? 1 : 0.25);
 
 export function createLakes(onUpdate) {
   let index = null, asked = false, active = 0, notify = 0;
@@ -30,11 +33,14 @@ export function createLakes(onUpdate) {
         return a;
       });
       const o = rings[0];
+      let a = 0;
       for (let i = 0; i < o.length; i += 2) {
         if (o[i] < b[0]) b[0] = o[i]; if (o[i] > b[2]) b[2] = o[i];
         if (o[i + 1] < b[1]) b[1] = o[i + 1]; if (o[i + 1] > b[3]) b[3] = o[i + 1];
+        const j = (i + 2) % o.length; a += o[i] * o[j + 1] - o[j] * o[i + 1];
       }
-      return { b, rings };
+      const km2 = (Math.abs(a) / 2) * 111.32 * 110.57 * Math.cos(((b[1] + b[3]) / 2) * Math.PI / 180);
+      return { b, rings, cls: LAKE_CLASSES.find((c) => km2 >= c) ?? 0.25 };
     });
   }
   // lakes grouped into small squares (by the centre of each lake's box); the globe draws a square at a

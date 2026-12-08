@@ -9,9 +9,9 @@
 //     ends, or mid-gesture if the snapshot gets too blurry or runs out of margin.
 //  3. Label collisions use a grid hash instead of a flat list.
 /* global d3, topojson */
-import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261130124732";
-import { placeSights } from "./sights.js?v=20261130124732";
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130124732";
+import { RELIEF_MIN_ZOOM } from "./relief.js?v=20261208115938";
+import { placeSights } from "./sights.js?v=20261208115938";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing, lakeMin } from "./lakes.js?v=20261208115938";
 export { RELIEF_MIN_ZOOM };
 
 const W0 = 1000;                       // projected world width in world units
@@ -157,14 +157,19 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     const bbox = viewLonLat(ox, oy, SW, SH);
     if (!bbox) return;
     for (const cell of lakes.visible({ bbox, z })) {
-      let P = lakePaths.get(cell);
-      if (!P) {
-        P = new Path2D();
-        for (const { rings } of cell.polys) for (const r of rings) smoothRing(P, r, (lo, la) => projection([lo, la]));
-        lakePaths.set(cell, P);
+      // one path per size class; only the classes big enough for this zoom are drawn
+      let PS = lakePaths.get(cell);
+      if (!PS) {
+        PS = new Map();
+        for (const { rings, cls } of cell.polys) {
+          let P = PS.get(cls); if (!P) PS.set(cls, (P = new Path2D()));
+          for (const r of rings) smoothRing(P, r, (lo, la) => projection([lo, la]));
+        }
+        lakePaths.set(cell, PS);
       }
-      g.fillStyle = C.water; g.fill(P, "evenodd");
-      g.strokeStyle = C.coast; g.lineWidth = 0.5 * px; g.stroke(P);
+      const min = lakeMin(z);
+      g.fillStyle = C.water; g.strokeStyle = C.coast; g.lineWidth = 0.5 * px;
+      for (const [cls, P] of PS) if (cls >= min) { g.fill(P, "evenodd"); g.stroke(P); }
     }
   }
   // relief: contour lines from elevation tiles, cached as Path2D in world units per contour set
@@ -253,7 +258,7 @@ export function createMap(canvas, { world50, labels, initialView, relief, lakes 
     }
     g.strokeStyle = C.river; g.lineCap = "round"; g.lineJoin = "round";
     for (const [r, chunks] of L.rivers) {
-      if (r > z * 1.6 + 1) continue;
+      if (r > riverMax(z)) continue;
       g.lineWidth = (r <= 2 ? 1.1 : r >= 10 ? 0.55 : 0.7) * px; stroke(chunks);
     }
     g.fillStyle = C.water; fill(L.lakes);
@@ -810,6 +815,8 @@ export function drawContourText(ctx, spots, color) {
 // ---- towns and villages (GeoNames, population ≥ 1000) — shown only when zoomed in, from a grid index ----
 // zoom at which a town of this size may appear (smaller towns need a closer view)
 export const townZoom = (pop) => (pop >= 50000 ? 6.8 : pop >= 15000 ? 7.8 : pop >= 5000 ? 8.8 : pop >= 2000 ? 9.8 : 10.8);
+// Rivers by Natural Earth rank (0 = biggest … 12 = smallest): which ones show at a zoom
+export const riverMax = (z) => (z < 3 ? 3 : z < 4.5 ? 5 : z < 5.5 ? 6 : z < 6.5 ? 7 : z < 7.5 ? 8 : z < 8.5 ? 9 : z < 9.5 ? 10 : z < 10.5 ? 11 : 12);
 // minimum distance (px) from a city or town label's dot to any other city/town already placed:
 // in crowded regions only the bigger places (placed first) show until you zoom in
 export const SPREAD = { city: 46, town: 64 };

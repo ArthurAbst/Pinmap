@@ -8,9 +8,9 @@
 //   • rivers / province lines only at rest.
 // The public API mirrors js/map.js, so the app works with either.
 /* global d3, topojson */
-import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing } from "./lakes.js?v=20261130124732";
-import { placeSights } from "./sights.js?v=20261130124732";
-import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, SPREAD, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261130124732";
+import { LAKES_MID_Z, LAKES_NAME_Z, smoothRing, lakeMin } from "./lakes.js?v=20261208115938";
+import { placeSights } from "./sights.js?v=20261208115938";
+import { COLOR_VARS, STYLE, Grid, buildLabelItems, makeCountryAt, shade, pickPin, snapRadius, PointIndex, buildTowns, SPREAD, riverMax, RELIEF_MIN_ZOOM, reliefPeakItems, placePeaks, contourLabelSpots, drawContourText, placeLakeNames } from "./map.js?v=20261208115938";
 
 const PIN_COLORS = { visited: "#d8312b", wish: "#e8a317" };
 const DEG = 180 / Math.PI, RAD = Math.PI / 180;
@@ -216,7 +216,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     }
     if (!interacting || z >= 5) {
       ctx.strokeStyle = C.river;
-      for (const [r, chunks] of L.rivers) { if (r > z * 1.6 + 1) continue; ctx.lineWidth = r <= 2 ? 1.1 : r >= 10 ? 0.55 : 0.7; strokeChunks(chunks); }
+      for (const [r, chunks] of L.rivers) { if (r > riverMax(z)) continue; ctx.lineWidth = r <= 2 ? 1.1 : r >= 10 ? 0.55 : 0.7; strokeChunks(chunks); }
     }
     ctx.fillStyle = C.water; fillChunks(F.lakes);
     ctx.strokeStyle = C.coast; ctx.lineWidth = 0.6; strokeChunks(F.lakes);
@@ -286,6 +286,7 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
     if (!cs.length) return;
     ctx.save();
     ctx.fillStyle = C.water; ctx.strokeStyle = C.coast;
+    const min = lakeMin(z);
     for (const cell of cs) for (const g of cell.buckets) {
       const [x0, y0, x1, y1] = g.box;
       if (!lakes.hits(g.box, bbox)) continue;
@@ -295,15 +296,19 @@ export function createGlobe(canvas, { world50, world110, labels, initialView, re
       const A = (s10[0] - s00[0]) / dx, B = (s10[1] - s00[1]) / dx, Cc = (s01[0] - s00[0]) / dy, D = (s01[1] - s00[1]) / dy;
       const det = Math.abs(A * D - B * Cc);
       if (Math.sqrt(det) * Math.max(dx, -dy) < 1.5) continue;                 // whole square below a pixel or so
-      let P = lakePaths.get(g);
-      if (!P) {
-        P = new Path2D();
-        for (const { rings } of g.polys) for (const r of rings) smoothRing(P, r, (lo, la) => [lo, la]);
-        lakePaths.set(g, P);
+      // one path per size class; only the classes big enough for this zoom are drawn
+      let PS = lakePaths.get(g);
+      if (!PS) {
+        PS = new Map();
+        for (const { rings, cls } of g.polys) {
+          let P = PS.get(cls); if (!P) PS.set(cls, (P = new Path2D()));
+          for (const r of rings) smoothRing(P, r, (lo, la) => [lo, la]);
+        }
+        lakePaths.set(g, PS);
       }
       ctx.setTransform(dpr * A, dpr * B, dpr * Cc, dpr * D, dpr * (s00[0] - A * x0 - Cc * y1), dpr * (s00[1] - B * x0 - D * y1));
-      ctx.fill(P, "evenodd");
-      ctx.lineWidth = 0.5 / Math.sqrt(det); ctx.stroke(P);
+      ctx.lineWidth = 0.5 / Math.sqrt(det);
+      for (const [cls, P] of PS) if (cls >= min) { ctx.fill(P, "evenodd"); ctx.stroke(P); }
     }
     ctx.restore();
   }
